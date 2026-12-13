@@ -45,7 +45,7 @@ uses
 
 type
   {$IFNDEF USE_OPTIONAL}
-  { TSortedArray index is not exists. }
+  { SortedArray index is not exists. }
   EIndexOutOfRangeException = class(Exception);
   {$ENDIF}
 
@@ -58,21 +58,17 @@ type
   {$IFDEF FPC}generic{$ENDIF} TSortedArray<T; BinaryCompareFunctor
     {$IFNDEF FPC}: constructor, utils.functor.TBinaryFunctor<T, 
     Integer>{$ENDIF}> = class
-  protected
+  public
     type
       {$IFDEF USE_OPTIONAL}
       TOptionalValue = {$IFDEF FPC}specialize{$ENDIF} TOptional<T>;
       TOptionalIndex = {$IFDEF FPC}specialize{$ENDIF} TOptional<LongInt>;
       {$ENDIF}
-
-      { Internal container storage data type. }
-      PData = ^TData;
-      TData = record
-        Value : T;
-      end;
-
-      TDynArray = array of PData;
+  protected
+    type
+      TDynArray = array of T;
       PDynArray = ^TDynArray;
+      PLength = ^LongInt;
   public
     type
       { TSortedArray iterator. }
@@ -81,8 +77,8 @@ type
         TBidirectionalIterator<T, TIterator>)
       protected
         { Create new iterator for sorted array item entry. }
-        {%H-}constructor Create (Arr : PDynArray; Len : Cardinal; Pos : 
-          Integer);
+        {%H-}constructor Create (Arr : PDynArray; Len : PLength; Pos : 
+          LongInt);
       public
         { Return true if iterator has correct value }
         function HasValue : Boolean; override;
@@ -98,34 +94,33 @@ type
 
         { Return enumerator for in operator. }
         function GetEnumerator : TIterator; override;
+
+        { Move iterator to the next entry in place. }
+        procedure Advance; override;
       protected
         { Get item value. }
-        function GetValue : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue
-          {$ENDIF}; override;
+        function GetValue : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF}; override;
 
         { Get item index. }
         function GetItemIndex : {$IFNDEF USE_OPTIONAL}LongInt{$ELSE}
           TOptionalIndex{$ENDIF};
 
         { Return current item iterator and move it to next. }
-        function GetCurrent : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue
-          {$ENDIF}; override;
+        function GetCurrent : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF}; override;
       public
-        { Read/Write sorted array item value. If value not exists raise 
+        { Read sorted array item value. If value not exists raise 
           EIndexOutOfRangeException. }
-        property Value : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF} 
-          read GetValue;
+        property Value : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF} read GetValue;
 
         { Get current item index. If value not exists raise 
           EIndexOutOfRangeException. }
         property Index : {$IFNDEF USE_OPTIONAL}LongInt{$ELSE}TOptionalIndex
           {$ENDIF} read GetItemIndex;
 
-        property Current : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF}
-          read GetCurrent;
+        property Current : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF} read GetCurrent;
       protected
         FArray : PDynArray;
-        FLength : LongInt;
+        FLength : PLength;
         FPosition : LongInt;
       end;
   public
@@ -133,7 +128,7 @@ type
     destructor Destroy; override;
 
     { Insert a value into a sorted array while maintaining the sorted 
-      property. }
+      property. Equal values are inserted after the existing ones. }
     function Append (AData : T) : Boolean;
       
     { Remove a value from a TSortedArray at a specified index while maintaining 
@@ -142,15 +137,15 @@ type
       {$IFNDEF DEBUG}inline;{$ENDIF}
 
     { Remove a range of entities from a TSortedArray while maintaining the 
-      sorted property. }
+      sorted property. Invalid ranges are ignored. }
     procedure RemoveRange (AIndex : LongInt; ALength : LongInt);
 
-    { Find the index of a value in a TSortedArray. }
+    { Find the index of the first value equal to AData in a TSortedArray. 
+      Return -1 if not found. }
     function IndexOf (AData : T) : Integer;
 
     { Remove all values from a TSortedArray. }
     procedure Clear;
-      {$IFNDEF DEBUG}inline;{$ENDIF}
 
     { Return true if container is empty. }
     function IsEmpty : Boolean;
@@ -168,33 +163,27 @@ type
     function GetEnumerator : TIterator;
       {$IFNDEF DEBUG}inline;{$ENDIF}
   protected
-    { Function for finding first index of range which equals data. An equal 
-      value must be present. }
-    function FirstIndex (AData : T; ALeft : LongInt; ARight : LongInt) :
-      LongInt;
+    { Return the first index whose value is not less than AData. }
+    function LowerBound (AData : T) : LongInt;
 
-    { Function for finding last index of range which equals data. An equal 
-      value must be present. }
-    function LastIndex (AData : T; ALeft : LongInt; ARight : LongInt) :
-      LongInt;
+    { Return the first index whose value is greater than AData. }
+    function UpperBound (AData : T) : LongInt;
 
     { Get value by index. }
-    function GetValue (AIndex : LongInt) : {$IFNDEF USE_OPTIONAL}T{$ELSE}
-      TOptionalValue{$ENDIF};
+    function GetValue (AIndex : LongInt) : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
       {$IFNDEF DEBUG}inline;{$ENDIF}
   protected
     var
-      FData : array of PData;
+      FData : TDynArray;
       FLength : LongInt;
       FAlloced : LongInt;
       FCompareFunctor : BinaryCompareFunctor;
   public
-    { Read/Write value in an ArrayList. If index not exists raise
+    { Read value in an SortedArray. If index not exists raise
       EIndexOutOfRangeException. }
-    property Value [AIndex : LongInt] : {$IFNDEF USE_OPTIONAL}T{$ELSE}
-      TOptionalValue{$ENDIF} read GetValue;
+    property Value [AIndex : LongInt] : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF} read GetValue;
 
-    { Get ArrayList length. }
+    { Get SortedArray length. }
     property Length : LongInt read FLength;
   end;
 
@@ -203,7 +192,7 @@ implementation
 { TSortedArray.TIterator }
 
 constructor TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
-  .TIterator.Create (Arr : PDynArray; Len : Cardinal; Pos : Integer);
+  .TIterator.Create (Arr : PDynArray; Len : PLength; Pos : LongInt);
 begin
   FArray := Arr;
   FLength := Len;
@@ -213,12 +202,7 @@ end;
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.HasValue : Boolean;
 begin
-  if (FPosition >= FLength) or (FPosition < 0) then
-  begin
-    Exit(False);
-  end;
-
-  Result := True;
+  Result := (FPosition >= 0) and (FPosition < FLength^);
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
@@ -236,7 +220,7 @@ end;
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.MoveNext : Boolean;
 begin
-  Result := FPosition < FLength;
+  Result := HasValue;
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
@@ -245,11 +229,16 @@ begin
   Result := TIterator.Create(FArray, FLength, FPosition);
 end;
 
-function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
-  .TIterator.GetValue : {$IFNDEF USE_OPTIONAL}T{$ELSE}
-  TOptionalValue{$ENDIF};
+procedure TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .TIterator.Advance;
 begin
-  if FPosition > FLength then
+  Inc(FPosition);
+end;
+
+function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .TIterator.GetValue : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
+begin
+  if not HasValue then
   begin
     {$IFNDEF USE_OPTIONAL}
     raise EIndexOutOfRangeException.Create('Index out of range.');
@@ -259,14 +248,14 @@ begin
   end;
 
   Result := {$IFDEF USE_OPTIONAL}TOptionalValue.Create({$ENDIF}
-    FArray^[FPosition]^.Value{$IFDEF USE_OPTIONAL}){$ENDIF};
+    FArray^[FPosition]{$IFDEF USE_OPTIONAL}){$ENDIF};
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.GetItemIndex : {$IFNDEF USE_OPTIONAL}LongInt
   {$ELSE}TOptionalIndex{$ENDIF};
 begin
-  if FPosition > FLength then
+  if not HasValue then
   begin
     {$IFNDEF USE_OPTIONAL}
     raise EIndexOutOfRangeException.Create('Index out of range.');
@@ -280,8 +269,7 @@ begin
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
-  .TIterator.GetCurrent : {$IFNDEF USE_OPTIONAL}T{$ELSE}
-  TOptionalValue{$ENDIF};
+  .TIterator.GetCurrent : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
 begin
   Result := GetValue;
   Inc(FPosition);
@@ -307,14 +295,14 @@ destructor TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Destroy;
 begin
   SetLength(FData, 0);
+  FreeAndNil(FCompareFunctor);
   inherited Destroy;
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
-  .GetValue (AIndex : LongInt) : {$IFNDEF USE_OPTIONAL}T
-  {$ELSE}TOptionalValue{$ENDIF};
+  .GetValue (AIndex : LongInt) : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
 begin
-  if AIndex > FLength then
+  if (AIndex < 0) or (AIndex >= FLength) then
   begin
     {$IFNDEF USE_OPTIONAL}
     raise EIndexOutOfRangeException.Create('Index out of range.');
@@ -323,225 +311,147 @@ begin
     {$ENDIF}
   end;
 
-  Result := {$IFDEF USE_OPTIONAL}TOptionalValue.Create({$ENDIF}FData[AIndex]^
-    .Value{$IFDEF USE_OPTIONAL}){$ENDIF};
+  Result := {$IFDEF USE_OPTIONAL}TOptionalValue.Create({$ENDIF}FData[AIndex]
+    {$IFDEF USE_OPTIONAL}){$ENDIF};
+end;
+
+function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .LowerBound (AData : T) : LongInt;
+var
+  left, right, middle : LongInt;
+begin
+  left := 0;
+  right := FLength;
+  while left < right do
+  begin
+    middle := left + (right - left) div 2;
+    if FCompareFunctor.Call(FData[middle], AData) < 0 then
+      left := middle + 1
+    else
+      right := middle;
+  end;
+  Result := left;
+end;
+
+function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .UpperBound (AData : T) : LongInt;
+var
+  left, right, middle : LongInt;
+begin
+  left := 0;
+  right := FLength;
+  while left < right do
+  begin
+    middle := left + (right - left) div 2;
+    if FCompareFunctor.Call(AData, FData[middle]) < 0 then
+      right := middle
+    else
+      left := middle + 1;
+  end;
+  Result := left;
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Append (AData : T) : Boolean;
 var
-  left, right, index, order, NewSize : LongInt;
+  index : LongInt;
 begin
-  { Do a binary search like loop to find right position. }
-  left := 0;
-  right := FLength;
-  index := 0;
-  
-  { When length is 1 set right to 0 so that the loop is not entered. }
-  if right <= 1 then
-    right := 0;
+  index := UpperBound(AData);
 
-  while left <> right do
-  begin
-    index := (left + right) div 2;
-
-    order := FCompareFunctor.Call(AData, FData[index]^.Value);
-    if order < 0 then
-    begin
-      { Value should be left of index. }
-      right := index;
-    end else if order > 0 then
-    begin
-      { Value should be right of index. }
-      left := index + 1;
-    end else
-    begin
-      { Value should be at index. }
-      Break;
-    end;
-  end;    
-
-  { Look whether the item should be put before or after the index. }
-  if (FLength > 0) and (FCompareFunctor.Call(AData, FData[index]^.Value) > 0)
-    then
-  begin
-    Inc(index);
-  end;
-
-  { Insert element at index. }
   if FLength + 1 > FAlloced then
   begin
-    { Enlarge the array. }
-    NewSize := FAlloced * 2;
-
-    { Double the allocated size }
-    NewSize := FAlloced * 2;
-
-    { Reallocate the array to the new size }
-    SetLength(FData, NewSize);
-    FAlloced := NewSize;
+    if FAlloced < 8 then
+      FAlloced := 16
+    else
+      FAlloced := FAlloced * 2;
+    SetLength(FData, FAlloced);
   end;
 
-  { Move the contents of the array forward from the index onwards }
-  System.Move(FData[index], FData[index + 1], (FLength - index) *
-    Sizeof(PData));
+  if index < FLength then
+  begin
+    { Slots past FLength are always zeroed, so moving raw bytes keeps managed
+      types reference counts intact once the gap is zeroed again. }
+    System.Move(FData[index], FData[index + 1], (FLength - index) * 
+      SizeOf(T));
+    FillChar(FData[index], SizeOf(T), 0);
+  end;
 
-  { Insert the new entry at the index }
-  New(FData[index]);
-  FData[index]^.Value := AData;
+  FData[index] := AData;
   Inc(FLength);
-
   Result := True;  
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .IndexOf (AData : T) : Integer;
 var
-  left, right, index, order : LongInt;
+  index : LongInt;
 begin
-  if FLength <= 0 then
-    Exit(-1);
-
-  left := 0;
-  right := FLength;
-  index := 0;
-
-  { Safe subtract 1 of right without going negative. }
-  if right <= 1 then
-    right := 0;
-
-  while left <> right do
-  begin
-    index := (left + right) div 2;
-
-    order := FCompareFunctor.Call(AData, FData[index]^.Value);
-    if order < 0 then
-    begin
-      { Value should be left of index. }
-      right := index;
-    end else if order > 0 then
-    begin
-      { Value should be right of index. }
-      left := index + 1;
-    end else
-    begin
-      { No binary search can be done anymore, search linear now. }
-      left := FirstIndex(AData, left, index);
-      right := LastIndex(AData, index, right);
-
-      for index := left to right do
-      begin
-        if FCompareFunctor.Call(AData, FData[index]^.Value) = 0 then
-          Exit(index);
-      end;
-
-      { Nothing is found. }
-      Exit(-1);
-    end;
-  end;
-
-  Result := -1;
+  index := LowerBound(AData);
+  if (index < FLength) and (FCompareFunctor.Call(FData[index], AData) = 0) then
+    Result := index
+  else
+    Result := -1;
 end;
 
 procedure TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Remove (AIndex : Cardinal);
 begin
-  RemoveRange(AIndex, 1);
+  if AIndex < Cardinal(FLength) then
+    RemoveRange(LongInt(AIndex), 1);
 end;
 
 procedure TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .RemoveRange (AIndex : LongInt; ALength : LongInt);
 begin
-  { Check this is a valid range }
-  if (AIndex > FLength) or (AIndex + ALength > FLength) then
+  if (AIndex < 0) or (ALength <= 0) or (AIndex >= FLength) or 
+    (ALength > FLength - AIndex) then
   begin
     Exit;
   end;
 
-  { Move back the entries following the range to be removed }
-  Move(FData[AIndex + ALength], FData[AIndex],
-    (FLength - (AIndex + ALength)) * SizeOf(PData));
+  Finalize(FData[AIndex], ALength);
+  if AIndex + ALength < FLength then
+  begin
+    System.Move(FData[AIndex + ALength], FData[AIndex],
+      (FLength - (AIndex + ALength)) * SizeOf(T));
+  end;
+  FillChar(FData[FLength - ALength], ALength * SizeOf(T), 0);
   Dec(FLength, ALength);
 end;
 
 procedure TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Clear;
 begin
+  if FLength > 0 then
+  begin
+    Finalize(FData[0], FLength);
+    FillChar(FData[0], FLength * SizeOf(T), 0);
+  end;
   FLength := 0;
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .FirstEntry : TIterator;
 begin
-  Result := TIterator.Create(@FData, FLength, 0);
+  Result := TIterator.Create(@FData, @FLength, 0);
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .LastEntry : TIterator;
 begin
-  Result := TIterator.Create(@FData, FLength, FLength - 1);
+  Result := TIterator.Create(@FData, @FLength, FLength - 1);
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .GetEnumerator : TIterator;
 begin
-  Result := TIterator.Create(@FData, FLength, 0);
-end;
-
-function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
-  .FirstIndex (AData : T; ALeft : LongInt; ARight : LongInt) : LongInt;
-var
-  index, order : LongInt;
-begin
-  index := ALeft;
-
-  while ALeft < ARight do
-  begin
-    index := (ALeft + ARight) div 2;
-
-    order := FCompareFunctor.Call(AData, FData[index]^.Value);
-
-    if order > 0 then
-    begin
-      ALeft := index + 1;
-    end else
-    begin
-      ARight := index;
-    end;
-  end;
-
-  Result := index;
-end;
-
-function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
-  .LastIndex (AData : T; ALeft : LongInt; ARight : LongInt) : LongInt;
-var
-  index, order : LongInt;
-begin
-  index := ARight;
-
-  while ALeft < ARight do
-  begin
-    index := (ALeft + ARight) div 2;
-
-    order := FCompareFunctor.Call(AData, FData[index]^.Value);
-
-    if order <= 0 then
-    begin
-      ALeft := index + 1;
-    end else
-    begin
-      ARight := index;
-    end;
-  end;
-
-  Result := index;
+  Result := TIterator.Create(@FData, @FLength, 0);
 end;
 
 function TSortedArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .IsEmpty : Boolean;
 begin
-  Result := (Length = 0);
+  Result := (FLength = 0);
 end;
 
 end.

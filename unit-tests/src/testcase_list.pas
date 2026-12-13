@@ -104,6 +104,31 @@ type
 
 implementation
 
+function ReplaceIterator (AOld, ANew : TIntegerListTestCase.TContainerIterator) :
+  TIntegerListTestCase.TContainerIterator;
+begin
+  AOld.Free;
+  Result := ANew;
+end;
+
+function EntryHasValue (AIterator : TIntegerListTestCase.TContainerIterator) : Boolean;
+begin
+  try
+    Result := AIterator.HasValue;
+  finally
+    AIterator.Free;
+  end;
+end;
+
+function EntryValue (AIterator : TIntegerListTestCase.TContainerIterator) : Integer;
+begin
+  try
+    Result := AIterator.Value;
+  finally
+    AIterator.Free;
+  end;
+end;
+
 {$IFNDEF FPC}
 procedure TIntegerListTestCase.AssertTrue(ACondition: Boolean);
 begin
@@ -128,6 +153,7 @@ end;
 
 procedure TIntegerListTestCase.TearDown;
 begin
+  FreeAndNil(AContainerIterator);
   FreeAndNil(AContainer);
 end;
 
@@ -165,7 +191,7 @@ begin
 
   AContainer.Append(1);
 
-  AssertEquals(AContainer.FirstEntry.Value, 1);
+  AssertEquals(EntryValue(AContainer.FirstEntry), 1);
 end;
 
 procedure TIntegerListTestCase.Prepend_Items_CheckValues_ReturnTrue;
@@ -174,7 +200,7 @@ begin
 
   AContainer.Prepend(1);
 
-  AssertEquals(AContainer.FirstEntry.Value, 1);
+  AssertEquals(EntryValue(AContainer.FirstEntry), 1);
 end;
 
 procedure TIntegerListTestCase.Append_Items_CheckLength_ReturnTrue;
@@ -245,7 +271,7 @@ begin
 
   AContainer.Remove(1);
 
-  AssertEquals(AContainer.FirstEntry.Value, 2);
+  AssertEquals(EntryValue(AContainer.FirstEntry), 2);
 end;
 
 procedure TIntegerListTestCase.Remove_Items_CheckLength_ReturnTrue;
@@ -292,7 +318,7 @@ begin
   AContainer.Append(2);
   AContainer.Append(3);
 
-  AssertTrue(AContainer.FindEntry(3).HasValue);
+  AssertTrue(EntryHasValue(AContainer.FindEntry(3)));
 end;
 
 procedure TIntegerListTestCase.Find_Exists_CheckValue_ReturnTrue;
@@ -302,7 +328,7 @@ begin
   AContainer.Append(1);
   AContainer.Append(2);
 
-  AssertEquals(AContainer.FindEntry(2).Value, 2);
+  AssertEquals(EntryValue(AContainer.FindEntry(2)), 2);
 end;
 
 procedure TIntegerListTestCase.Find_NotExists_HasValue_ReturnFalse;
@@ -313,7 +339,7 @@ begin
   AContainer.Append(2);
   AContainer.Append(3);
 
-  AssertFalse(AContainer.FindEntry(5).HasValue);
+  AssertFalse(EntryHasValue(AContainer.FindEntry(5)));
 end;
 
 procedure TIntegerListTestCase
@@ -324,7 +350,7 @@ begin
   AContainer.Append(1);
 
   try
-    AContainer.FindEntry(2).Value;
+    EntryValue(AContainer.FindEntry(2));
   except on e: EValueNotExistsException do
     begin
       AssertTrue(True);
@@ -343,7 +369,7 @@ begin
   AContainer.Append(2);
   AContainer.Append(3);
 
-  AssertTrue(AContainer.NthEntry(0).HasValue);
+  AssertTrue(EntryHasValue(AContainer.NthEntry(0)));
 end;
 
 procedure TIntegerListTestCase.NthEntry_Exists_CheckValue_ReturnTrue;
@@ -353,7 +379,7 @@ begin
   AContainer.Append(1);
   AContainer.Append(2);
 
-  AssertEquals(AContainer.NthEntry(1).Value, 2);
+  AssertEquals(EntryValue(AContainer.NthEntry(1)), 2);
 end;
 
 procedure TIntegerListTestCase.NthEntry_NotExists_HasValue_ReturnFalse;
@@ -364,7 +390,7 @@ begin
   AContainer.Append(2);
   AContainer.Append(3);
 
-  AssertFalse(AContainer.NthEntry(3).HasValue);
+  AssertFalse(EntryHasValue(AContainer.NthEntry(3)));
 end;
 
 procedure TIntegerListTestCase
@@ -375,7 +401,7 @@ begin
   AContainer.Append(1);
 
   try
-    AContainer.NthEntry(1).Value;
+    EntryValue(AContainer.NthEntry(1));
   except on e: EValueNotExistsException do
     begin
       AssertTrue(True);
@@ -396,9 +422,9 @@ begin
 
   AContainer.Sort;
 
-  AssertEquals(AContainer.NthEntry(0).Value, 1);
-  AssertEquals(AContainer.NthEntry(1).Value, 2);
-  AssertEquals(AContainer.NthEntry(2).Value, 3);
+  AssertEquals(EntryValue(AContainer.NthEntry(0)), 1);
+  AssertEquals(EntryValue(AContainer.NthEntry(1)), 2);
+  AssertEquals(EntryValue(AContainer.NthEntry(2)), 3);
 end;
 
 procedure TIntegerListTestCase.Sort_Empty_IsEmpty_ReturnTrue;
@@ -455,7 +481,7 @@ begin
       else begin AssertTrue(False); Inc(Index); end;
     end;
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 
   AssertEquals(Index, 3);
@@ -482,7 +508,8 @@ begin
       else begin AssertTrue(False); Inc(Index); end;
     end;
 
-    AContainerIterator := AContainerIterator.Prev;
+    AContainerIterator := ReplaceIterator(AContainerIterator,
+      AContainerIterator.Prev);
   end;
 
   AssertEquals(Index, 3);
@@ -497,7 +524,7 @@ begin
   begin
     AssertTrue(False);
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 
   AssertFalse(False);

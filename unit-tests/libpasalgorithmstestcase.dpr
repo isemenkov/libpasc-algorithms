@@ -35,7 +35,8 @@ uses
   testcase_sortedarray in '..\unit-tests\src\testcase_sortedarray.pas',
   testcase_binaryheap in '..\unit-tests\src\testcase_binaryheap.pas',
   testcase_queue in '..\unit-tests\src\testcase_queue.pas',
-  testcase_queue_performance in '..\unit-tests\src\testcase_queue_performance.pas';
+  testcase_queue_performance in '..\unit-tests\src\testcase_queue_performance.pas',
+  testcase_regressions in '..\unit-tests\src\testcase_regressions.pas';
 
 {$R *.RES}
 

@@ -27,7 +27,6 @@
 (* DEALINGS IN THE SOFTWARE.                                                  *)
 (*                                                                            *)
 (******************************************************************************)
-
 unit container.arraylist;
 
 {$IFDEF FPC}
@@ -49,7 +48,7 @@ type
   EIndexOutOfRangeException = class(Exception);
   {$ENDIF}
 
-  { Automatically resizing array. 
+  { Automatically resizing array.
     ArrayLists are generic arrays of T which automatically increase in size. }
   {$IFDEF FPC}generic{$ENDIF} TArrayList<T; BinaryCompareFunctor
     {$IFNDEF FPC}: constructor, utils.functor.TBinaryFunctor<T,
@@ -62,14 +61,9 @@ type
       {$ENDIF}
   protected
     type
-      { Internal container storage data type. }
-      PData = ^TData;
-      TData = record
-        Value : T;
-      end;
-
-      TDynArray = array of PData;
+      TDynArray = array of T;
       PDynArray = ^TDynArray;
+      PLength = ^LongInt;
   public
     type
       { TArrayList iterator. }
@@ -78,8 +72,8 @@ type
         TBidirectionalIterator<T, TIterator>)
       protected
         { Create new iterator for arraylist item entry. }
-        {%H-}constructor Create (Arr : PDynArray; Len : Cardinal; Pos : 
-          Integer);
+        {%H-}constructor Create (Arr : PDynArray; Len : PLength; Pos :
+          LongInt);
       public
         { Return true if iterator has correct value }
         function HasValue : Boolean; override;
@@ -95,6 +89,9 @@ type
 
         { Return enumerator for in operator. }
         function GetEnumerator : TIterator; override;
+
+        { Move iterator to the next entry in place. }
+        procedure Advance; override;
       protected
         { Get item value. }
         function GetValue : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue
@@ -112,12 +109,12 @@ type
         function GetCurrent : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue
           {$ENDIF}; override;
       public
-        { Read/Write arraylist item value. If value not exists raise 
+        { Read/Write arraylist item value. If value not exists raise
           EIndexOutOfRangeException. }
-        property Value : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF} 
+        property Value : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF}
           read GetValue write SetValue;
 
-        { Get current item index. If value not exists raise 
+        { Get current item index. If value not exists raise
           EIndexOutOfRangeException. }
         property Index : {$IFNDEF USE_OPTIONAL}LongInt{$ELSE}TOptionalIndex
           {$ENDIF} read GetItemIndex;
@@ -126,21 +123,22 @@ type
           read GetCurrent;
       protected
         FArray : PDynArray;
-        FLength : LongInt;
+        FLength : PLength;
         FPosition : LongInt;
       end;
+
   public
     constructor Create (ALength : Cardinal = 0);
     destructor Destroy; override;
 
-    { Append a value to the end of an ArrayList. 
-      Return true if the request was successful, false if it was not possible to 
+    { Append a value to the end of an ArrayList.
+      Return true if the request was successful, false if it was not possible to
       allocate more memory for the new entry. }
     function Append (AValue : T) : Boolean;
       {$IFNDEF DEBUG}inline;{$ENDIF}
 
-    { Prepend a value to the beginning of an ArrayList. 
-      Return true if the request was successful, false if it was not possible to 
+    { Prepend a value to the beginning of an ArrayList.
+      Return true if the request was successful, false if it was not possible to
       allocate more memory for the new entry. }
     function Prepend (AValue : T) : Boolean;
       {$IFNDEF DEBUG}inline;{$ENDIF}
@@ -155,13 +153,13 @@ type
     function RemoveRange (AIndex : LongInt; ALength : LongInt) : Boolean;
 
     { Insert a value at the specified index in an ArrayList.
-      The index where the new value can be inserted is limited by the size of 
+      The index where the new value can be inserted is limited by the size of
       the ArrayList.
-      Returns false if unsuccessful, else true if successful (due to an invalid 
+      Returns false if unsuccessful, else true if successful (due to an invalid
       index or if it was impossible to allocate more memory). }
     function Insert (AIndex : LongInt; AData : T) : Boolean;
 
-    { Find the index of a particular value in an ArrayList. 
+    { Find the index of a particular value in an ArrayList.
       Return the index of the value if found, or -1 if not found. }
     function IndexOf (AData : T) : Integer;
 
@@ -175,7 +173,6 @@ type
 
     { Remove all entries from an ArrayList. }
     procedure Clear;
-      {$IFNDEF DEBUG}inline;{$ENDIF}
 
     { Sort the values in an ArrayList. }
     procedure Sort;
@@ -185,14 +182,14 @@ type
       {$IFNDEF DEBUG}inline;{$ENDIF}
 
     { Return enumerator for in operator. }
-    function GetEnumerator : TIterator; 
+    function GetEnumerator : TIterator;
       {$IFNDEF DEBUG}inline;{$ENDIF}
   protected
     { Reallocate the array to the new size }
     function Enlarge : Boolean;
 
-    { Sort the values }
-    procedure SortInternal (var AData : array of PData; ALength : Cardinal);
+    { Sort the values in range [ALeft, ARight]. }
+    procedure SortInternal (ALeft, ARight : LongInt);
 
     { Get value by index. }
     function GetValue (AIndex : LongInt) : {$IFNDEF USE_OPTIONAL}T{$ELSE}
@@ -205,7 +202,7 @@ type
       {$IFNDEF DEBUG}inline;{$ENDIF}
   protected
     var
-      FData : array of PData;
+      FData : TDynArray;
       FLength : LongInt;
       FAlloced : LongInt;
       FCompareFunctor : BinaryCompareFunctor;
@@ -224,7 +221,7 @@ implementation
 { TArrayList.TIterator }
 
 constructor TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
-  .TIterator.Create (Arr : PDynArray; Len : Cardinal; Pos : Integer);
+  .TIterator.Create (Arr : PDynArray; Len : PLength; Pos : LongInt);
 begin
   FArray := Arr;
   FLength := Len;
@@ -234,12 +231,7 @@ end;
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.HasValue : Boolean;
 begin
-  if (FPosition >= FLength) or (FPosition < 0) then
-  begin
-    Exit(False);
-  end;
-
-  Result := True;
+  Result := (FPosition >= 0) and (FPosition < FLength^);
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
@@ -251,13 +243,13 @@ end;
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.Next : TIterator;
 begin
-  Result := TIterator.Create(FArray, FLength, FPosition + 1); 
+  Result := TIterator.Create(FArray, FLength, FPosition + 1);
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.MoveNext : Boolean;
 begin
-  Result := FPosition < FLength;
+  Result := HasValue;
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
@@ -266,11 +258,17 @@ begin
   Result := TIterator.Create(FArray, FLength, FPosition);
 end;
 
+procedure TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .TIterator.Advance;
+begin
+  Inc(FPosition);
+end;
+
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.GetValue : {$IFNDEF USE_OPTIONAL}T{$ELSE}
   TOptionalValue{$ENDIF};
 begin
-  if FPosition > FLength then
+  if not HasValue then
   begin
     {$IFNDEF USE_OPTIONAL}
     raise EIndexOutOfRangeException.Create('Index out of range.');
@@ -280,14 +278,14 @@ begin
   end;
 
   Result := {$IFDEF USE_OPTIONAL}TOptionalValue.Create({$ENDIF}
-    FArray^[FPosition]^.Value{$IFDEF USE_OPTIONAL}){$ENDIF};
+    FArray^[FPosition]{$IFDEF USE_OPTIONAL}){$ENDIF};
 end;
 
 procedure TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.SetValue (AValue : {$IFNDEF USE_OPTIONAL}T{$ELSE}
   TOptionalValue{$ENDIF});
 begin
-  if FPosition > FLength then
+  if not HasValue then
   begin
     {$IFNDEF USE_OPTIONAL}
     raise EIndexOutOfRangeException.Create('Index out of range.');
@@ -296,14 +294,14 @@ begin
     {$ENDIF}
   end;
 
-  FArray^[FPosition]^.Value := AValue{$IFDEF USE_OPTIONAL}.Unwrap{$ENDIF};
+  FArray^[FPosition] := AValue{$IFDEF USE_OPTIONAL}.Unwrap{$ENDIF};
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.GetItemIndex : {$IFNDEF USE_OPTIONAL}LongInt
   {$ELSE}TOptionalIndex{$ENDIF};
 begin
-  if FPosition > FLength then
+  if not HasValue then
   begin
     {$IFNDEF USE_OPTIONAL}
     raise EIndexOutOfRangeException.Create('Index out of range.');
@@ -344,6 +342,7 @@ destructor TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Destroy;
 begin
   SetLength(FData, 0);
+  FreeAndNil(FCompareFunctor);
   inherited Destroy;
 end;
 
@@ -360,132 +359,136 @@ begin
     {$ENDIF}
   end;
 
-  Result := {$IFDEF USE_OPTIONAL}TOptionalValue.Create({$ENDIF}FData[AIndex]^
-    .Value{$IFDEF USE_OPTIONAL}){$ENDIF};
+  Result := {$IFDEF USE_OPTIONAL}TOptionalValue.Create({$ENDIF}FData[AIndex]
+    {$IFDEF USE_OPTIONAL}){$ENDIF};
 end;
 
 procedure TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .SetValue (AIndex : LongInt; AData : {$IFNDEF USE_OPTIONAL}
   T{$ELSE}TOptionalValue{$ENDIF});
 begin
-  if AIndex > FLength then
+  if (AIndex >= FLength) or (AIndex < 0) then
   begin
     {$IFNDEF USE_OPTIONAL}
     raise EIndexOutOfRangeException.Create('Index out of range.');
     {$ELSE}
     Exit;
     {$ENDIF}
-  end;  
+  end;
 
-  New(FData[AIndex]);
-  FData[AIndex]^.Value := AData{$IFDEF USE_OPTIONAL}.Unwrap{$ENDIF};
+  FData[AIndex] := AData{$IFDEF USE_OPTIONAL}.Unwrap{$ENDIF};
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Enlarge : Boolean;
 var
-  NewSize : Cardinal;
+  NewSize : LongInt;
 begin
-  { Double the allocated size }
-  NewSize := FAlloced * 2;
+  if FAlloced < 8 then
+    NewSize := 16
+  else
+    NewSize := FAlloced * 2;
 
-  { Reallocate the array to the new size }
   SetLength(FData, NewSize);
   FAlloced := NewSize;
-  
-  Result := True;  
+  Result := True;
 end;
 
 procedure TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
-  .SortInternal (var AData : array of PData; ALength : Cardinal);
+  .SortInternal (ALeft, ARight : LongInt);
 var
-  pivot, tmp : PData;
-  list1_length, list2_length : Cardinal;
-  i : Cardinal;
+  i, j, Middle : LongInt;
+  Pivot, Tmp : T;
 begin
-  { If less than two items, it is always sorted. }
-  if ALength <= 1 then
+  while ARight - ALeft > 16 do
   begin
-    Exit;
-  end;
+    Middle := ALeft + (ARight - ALeft) div 2;
 
-  { Take the last item as the pivot. }
-  pivot := AData[ALength - 1];
-
-  { Divide the list into two lists:
-
-    List 1 contains data less than the pivot.
-    List 2 contains data more than the pivot.
-
-    As the lists are build up, they are stored sequentially after each other, 
-    ie. AData[ALength - 1] is the last item in list 1, AData[ALength] is the 
-    first item in list 2. }
-  list1_length := 0;
-
-  for i := 0 to ALength - 1 do
-  begin
-    if FCompareFunctor.Call(AData[i]^.Value, pivot^.Value) < 0 then
+    if FCompareFunctor.Call(FData[Middle], FData[ALeft]) < 0 then
     begin
-      { This should be in list 1. Therefore it is in the wrong position. Swap 
-        the data immediately following the last item in list 1 with this data. }
-      tmp := AData[i];
-      AData[i] := AData[list1_length];
-      AData[list1_length] := tmp;
-      
-      Inc(list1_length);
+      Tmp := FData[Middle]; FData[Middle] := FData[ALeft]; FData[ALeft] := Tmp;
+    end;
+    if FCompareFunctor.Call(FData[ARight], FData[ALeft]) < 0 then
+    begin
+      Tmp := FData[ARight]; FData[ARight] := FData[ALeft]; FData[ALeft] := Tmp;
+    end;
+    if FCompareFunctor.Call(FData[ARight], FData[Middle]) < 0 then
+    begin
+      Tmp := FData[ARight]; FData[ARight] := FData[Middle];
+      FData[Middle] := Tmp;
+    end;
+
+    Pivot := FData[Middle];
+    i := ALeft;
+    j := ARight;
+    repeat
+      while FCompareFunctor.Call(FData[i], Pivot) < 0 do
+        Inc(i);
+      while FCompareFunctor.Call(Pivot, FData[j]) < 0 do
+        Dec(j);
+      if i <= j then
+      begin
+        if i < j then
+        begin
+          Tmp := FData[i]; FData[i] := FData[j]; FData[j] := Tmp;
+        end;
+        Inc(i);
+        Dec(j);
+      end;
+    until i > j;
+
+    { Recurse into the smaller part to keep stack depth logarithmic. }
+    if j - ALeft < ARight - i then
+    begin
+      SortInternal(ALeft, j);
+      ALeft := i;
     end else
     begin
-      { This should be in list 2. This is already in the right position. }
+      SortInternal(i, ARight);
+      ARight := j;
     end;
   end;
 
-  { The length of list 2 can be calculated. }
-  list2_length := ALength - list1_length - 1;
-
-  { AData[0..list1_length - 1] now contains all items which are before the 
-    pivot.
-    AData[list1_length..ALength - 2] contains all items after or equal to the 
-    pivot.
-
-    Move the pivot into place, by swapping it with the item immediately 
-    following the end of list 1. }
-  AData[ALength - 1] := AData[list1_length];
-  AData[list1_length] := pivot;
-
-  { Recursively sort the sublists. } 
-  SortInternal(AData, list1_length);
-  SortInternal(AData[list1_length + 1], list2_length);
+  for i := ALeft + 1 to ARight do
+  begin
+    Tmp := FData[i];
+    j := i - 1;
+    while (j >= ALeft) and (FCompareFunctor.Call(Tmp, FData[j]) < 0) do
+    begin
+      FData[j + 1] := FData[j];
+      Dec(j);
+    end;
+    FData[j + 1] := Tmp;
+  end;
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Insert (AIndex : LongInt; AData : T) : Boolean;
 begin
-  { Sanity check the index }
   if (AIndex > FLength) or (AIndex < 0) then
   begin
-    Result := False;
-    Exit;
+    Exit(False);
   end;
- 
-  { Increase the size if necessary }
+
   if FLength + 1 > FAlloced then
   begin
     if not Enlarge then
     begin
-      Result := False;
-      Exit;
+      Exit(False);
     end;
   end;
 
-  { Move the contents of the array forward from the index onwards }
-  System.Move(FData[AIndex], FData[AIndex + 1], (FLength - AIndex) * 
-    Sizeof(PData));
+  if AIndex < FLength then
+  begin
+    { Slots past FLength are always zeroed, so moving raw bytes keeps managed
+      types reference counts intact once the gap is zeroed again. }
+    System.Move(FData[AIndex], FData[AIndex + 1], (FLength - AIndex) *
+      SizeOf(T));
+    FillChar(FData[AIndex], SizeOf(T), 0);
+  end;
 
-  { Insert the new entry at the index }
-  New(FData[AIndex]);
-  FData[AIndex]^.Value := AData;
+  FData[AIndex] := AData;
   Inc(FLength);
-
   Result := True;
 end;
 
@@ -504,16 +507,22 @@ end;
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .RemoveRange (AIndex : LongInt; ALength : LongInt) : Boolean;
 begin
-  { Check this is a valid range }
-  if (AIndex > FLength) or (AIndex + ALength > FLength) or (AIndex < 0) then
+  if (AIndex < 0) or (ALength < 0) or (AIndex >= FLength) or
+    (ALength > FLength - AIndex) then
   begin
-    Result := False;
-    Exit;
+    Exit(False);
   end;
 
-  { Move back the entries following the range to be removed }
-  Move(FData[AIndex + ALength], FData[AIndex],
-    (FLength - (AIndex + ALength)) * SizeOf(PData));
+  if ALength = 0 then
+    Exit(True);
+
+  Finalize(FData[AIndex], ALength);
+  if AIndex + ALength < FLength then
+  begin
+    System.Move(FData[AIndex + ALength], FData[AIndex],
+      (FLength - (AIndex + ALength)) * SizeOf(T));
+  end;
+  FillChar(FData[FLength - ALength], ALength * SizeOf(T), 0);
   Dec(FLength, ALength);
   Result := True;
 end;
@@ -521,63 +530,68 @@ end;
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Remove (AIndex : Cardinal) : Boolean;
 begin
-  Result := RemoveRange(AIndex, 1);
+  if AIndex >= Cardinal(FLength) then
+    Exit(False);
+
+  Result := RemoveRange(LongInt(AIndex), 1);
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .IndexOf (AData : T) : Integer;
 var
-  i : Cardinal;
+  i : LongInt;
 begin
-  if FLength <= 0 then
-    Exit(-1);
-
   for i := 0 to FLength - 1 do
   begin
-    if FCompareFunctor.Call(FData[i]^.Value, AData) = 0 then
+    if FCompareFunctor.Call(FData[i], AData) = 0 then
     begin
-      Result := i;
-      Exit;
+      Exit(i);
     end;
   end;
+
   Result := -1;
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .FirstEntry : TIterator;
 begin
-  Result := TIterator.Create(@FData, FLength, 0);
+  Result := TIterator.Create(@FData, @FLength, 0);
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .LastEntry : TIterator;
 begin
-  Result := TIterator.Create(@FData, FLength, FLength - 1);
+  Result := TIterator.Create(@FData, @FLength, FLength - 1);
 end;
 
 procedure TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Clear;
 begin
+  if FLength > 0 then
+  begin
+    Finalize(FData[0], FLength);
+    FillChar(FData[0], FLength * SizeOf(T), 0);
+  end;
   FLength := 0;
 end;
 
 procedure TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Sort;
 begin
-  { Perform the recursive sort. }
-  SortInternal(FData, FLength);
+  if FLength > 1 then
+    SortInternal(0, FLength - 1);
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .GetEnumerator : TIterator;
 begin
-  Result := TIterator.Create(@FData, FLength, 0);
+  Result := TIterator.Create(@FData, @FLength, 0);
 end;
 
 function TArrayList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .IsEmpty : Boolean;
 begin
-  Result := (Length = 0);
+  Result := (FLength = 0);
 end;
 
 end.

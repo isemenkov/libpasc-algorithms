@@ -139,6 +139,13 @@ type
 
 implementation
 
+function ReplaceIterator (AOld, ANew : TIntegerArrayListTestCase.TContainerIterator) :
+  TIntegerArrayListTestCase.TContainerIterator;
+begin
+  AOld.Free;
+  Result := ANew;
+end;
+
 {$IFNDEF FPC}
 procedure TIntegerArrayListTestCase.AssertTrue(ACondition: Boolean);
 begin
@@ -164,6 +171,7 @@ end;
 
 procedure TIntegerArrayListTestCase.TearDown;
 begin
+  FreeAndNil(AContainerIterator);
   FreeAndNil(AContainer);
 end;
 
@@ -834,7 +842,7 @@ begin
       else AssertTrue(False);
     end;
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 end;
 
@@ -857,7 +865,8 @@ begin
       else AssertTrue(False);
     end;
 
-    AContainerIterator := AContainerIterator.Prev;
+    AContainerIterator := ReplaceIterator(AContainerIterator,
+      AContainerIterator.Prev);
   end;
 end;
 
@@ -870,7 +879,7 @@ begin
   begin
     AssertTrue(False);
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 
   AssertFalse(False);

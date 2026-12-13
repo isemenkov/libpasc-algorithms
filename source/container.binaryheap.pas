@@ -56,17 +56,11 @@ type
   {$IFDEF FPC}generic{$ENDIF} TMinBinaryHeap<T; BinaryCompareFunctor
     {$IFNDEF FPC}: constructor, utils.functor.TBinaryFunctor<T,
     Integer>{$ENDIF}> = class
-  protected
+  public
     type
       {$IFDEF USE_OPTIONAL}
       TOptionalValue = {$IFDEF FPC}specialize{$ENDIF} TOptional<T>;
       {$ENDIF}
-
-      { Internal container storage data type. }
-      PData = ^TData;
-      TData = record
-        Value : T;
-      end;
   public
     constructor Create (ALength : Cardinal = 0);
     destructor Destroy; override;
@@ -77,6 +71,9 @@ type
     { Remove the first value from a binary heap. }
     function Pop : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
 
+    { Read the first value of a binary heap without removing it. }
+    function Peek : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
+
     { Find the number of values stored in a binary heap. }
     function NumEntries : Cardinal;
       {$IFNDEF DEBUG}inline;{$ENDIF}
@@ -85,7 +82,11 @@ type
     function IsEmpty : Boolean;
       {$IFNDEF DEBUG}inline;{$ENDIF}
   protected
-    FData : array of PData;
+    { Return true if AValue1 must be closer to the top than AValue2. }
+    function Before (AValue1, AValue2 : T) : Boolean;
+      {$IFNDEF DEBUG}inline;{$ENDIF}
+  protected
+    FData : array of T;
     FLength : Cardinal;
     FAlloced : Cardinal;
     FCompareFunctor : BinaryCompareFunctor;
@@ -94,17 +95,11 @@ type
   {$IFDEF FPC}generic{$ENDIF} TMaxBinaryHeap<T; BinaryCompareFunctor
     {$IFNDEF FPC}: constructor, utils.functor.TBinaryFunctor<T,
     Integer>{$ENDIF}> = class
-  protected
+  public
     type
       {$IFDEF USE_OPTIONAL}
       TOptionalValue = {$IFDEF FPC}specialize{$ENDIF} TOptional<T>;
       {$ENDIF}
-
-      { Internal container storage data type. }
-      PData = ^TData;
-      TData = record
-        Value : T;
-      end;
   public
     constructor Create (ALength : Cardinal = 0);
     destructor Destroy; override;
@@ -115,6 +110,9 @@ type
     { Remove the first value from a binary heap. }
     function Pop : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
 
+    { Read the first value of a binary heap without removing it. }
+    function Peek : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
+
     { Find the number of values stored in a binary heap. }
     function NumEntries : Cardinal;
       {$IFNDEF DEBUG}inline;{$ENDIF}
@@ -123,7 +121,11 @@ type
     function IsEmpty : Boolean;
       {$IFNDEF DEBUG}inline;{$ENDIF}
   protected
-    FData : array of PData;
+    { Return true if AValue1 must be closer to the top than AValue2. }
+    function Before (AValue1, AValue2 : T) : Boolean;
+      {$IFNDEF DEBUG}inline;{$ENDIF}
+  protected
+    FData : array of T;
     FLength : Cardinal;
     FAlloced : Cardinal;
     FCompareFunctor : BinaryCompareFunctor;
@@ -151,52 +153,43 @@ destructor TMinBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Destroy;
 begin
   SetLength(FData, 0);
+  FreeAndNil(FCompareFunctor);
   inherited Destroy;
+end;
+
+function TMinBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .Before (AValue1, AValue2 : T) : Boolean;
+begin
+  Result := FCompareFunctor.Call(AValue1, AValue2) < 0;
 end;
 
 function TMinBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Append (AValue : T) : Boolean;
 var
   index, parent : Cardinal;
-  NewSize : Cardinal;
 begin
-  { Possibly realloc the heap to a larger size. }
   if FLength + 1 > FAlloced then
   begin
-    { Double the table size. }
-    NewSize := FAlloced * 2;
-    SetLength(FData, NewSize);
-    FAlloced := NewSize;
+    FAlloced := FAlloced * 2;
+    SetLength(FData, FAlloced);
   end;
 
-  { Add to the bottom of the heap and start from there. }
   index := FLength;
   Inc(FLength);
 
-  { Percolate the value up to the top of the heap. }
   while index > 0 do
   begin
-    { The parent index is found by halving the node index. }
     parent := (index - 1) div 2;
-
-    { Compare the node with its parent. }
-    if FCompareFunctor.Call(FData[parent]^.Value, AValue) < 0 then
+    if not Before(AValue, FData[parent]) then
     begin
-      { Ordered correctly - insertion is complete. }
       Break;
-    end else
-    begin
-      { Need to swap this node with its parent. }
-      FData[index] := FData[parent];
-
-      { Advance up to the parent. }
-      index := parent;
     end;
+
+    FData[index] := FData[parent];
+    index := parent;
   end;
 
-  { Save the new value in the final location. }
-  New(FData[index]);
-  FData[index]^.Value := AValue;
+  FData[index] := AValue;
   Result := True;
 end;
 
@@ -204,9 +197,8 @@ function TMinBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Pop : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
 var
   NewValue : T;
-  Index, NextIndex, child1, child2 : Cardinal;
+  index, child : Cardinal;
 begin
-  { Empty heap? }
   if FLength = 0 then
   begin
     {$IFNDEF USE_OPTIONAL}
@@ -215,60 +207,51 @@ begin
     Exit(TOptionalValue.Create);
     {$ENDIF}
   end;
-  
-  { Take the value from the top of the heap. }
-  Result := {$IFNDEF USE_OPTIONAL}FData[0]^.Value{$ELSE}
-    TOptionalValue.Create(FData[0]^.Value){$ENDIF};
 
-  { Remove the last value from the heap; we will percolate this down from the 
-    top. }
-  NewValue := FData[FLength - 1]^.Value;
-  Dispose(FData[FLength - 1]);
+  Result := {$IFNDEF USE_OPTIONAL}FData[0]{$ELSE}
+    TOptionalValue.Create(FData[0]){$ENDIF};
+
   Dec(FLength);
+  NewValue := FData[FLength];
+  FData[FLength] := Default(T);
 
-  { Percolate the new top value down. }
+  if FLength = 0 then
+    Exit;
+
   index := 0;
-
   while True do
   begin
-    { Calculate the array indexes of the children of this node. }
-    child1 := Index * 2 + 1;
-    child2 := Index * 2 + 2;
-
-    if (child1 < FLength) and 
-      (FCompareFunctor.Call(NewValue, FData[child1]^.Value) > 0) then
-    begin
-      { Left child is less than the node. We need to swap with one of the 
-        children, whichever is less. }
-      if (child2 < FLength) and (FCompareFunctor.Call(FData[child1]^.Value,
-        FData[child2]^.Value) > 0) then
-      begin
-        NextIndex := child2;
-      end else
-      begin
-        NextIndex := child1;
-      end;
-    end else
-    if (child2 < FLength) and 
-      (FCompareFunctor.Call(NewValue, FData[child2]^.Value) > 0) then
-    begin
-      { Right child is less than the node. Swap with the right child. }
-      NextIndex := child2;
-    end else
-    begin
-      { Node is less than both its children. The heap condition is satisfied. We 
-        can stop percolating down. }
-      New(FData[index]);
-      FData[index]^.Value := NewValue;
+    child := index * 2 + 1;
+    if child >= FLength then
       Break;
-    end;
 
-    { Swap the current node with the least of the child nodes. }
-    FData[index] := FData[NextIndex];
+    if (child + 1 < FLength) and Before(FData[child + 1], FData[child]) then
+      Inc(child);
 
-    { Advance to the child we chose. }
-    Index := NextIndex;
+    if not Before(FData[child], NewValue) then
+      Break;
+
+    FData[index] := FData[child];
+    index := child;
   end;
+
+  FData[index] := NewValue;
+end;
+
+function TMinBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .Peek : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
+begin
+  if FLength = 0 then
+  begin
+    {$IFNDEF USE_OPTIONAL}
+    raise EHeapEmptyException.Create('BinaryHeap is empty.');
+    {$ELSE}
+    Exit(TOptionalValue.Create);
+    {$ENDIF}
+  end;
+
+  Result := {$IFNDEF USE_OPTIONAL}FData[0]{$ELSE}
+    TOptionalValue.Create(FData[0]){$ENDIF};
 end;
 
 function TMinBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
@@ -280,7 +263,7 @@ end;
 function TMinBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .IsEmpty : Boolean;
 begin
-  Result := (NumEntries = 0);
+  Result := (FLength = 0);
 end;
 
 { TMaxBinaryHeap }
@@ -303,52 +286,43 @@ destructor TMaxBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Destroy;
 begin
   SetLength(FData, 0);
+  FreeAndNil(FCompareFunctor);
   inherited Destroy;
+end;
+
+function TMaxBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .Before (AValue1, AValue2 : T) : Boolean;
+begin
+  Result := FCompareFunctor.Call(AValue1, AValue2) > 0;
 end;
 
 function TMaxBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Append (AValue : T) : Boolean;
 var
   index, parent : Cardinal;
-  NewSize : Cardinal;
 begin
-  { Possibly realloc the heap to a larger size. }
   if FLength + 1 > FAlloced then
   begin
-    { Double the table size. }
-    NewSize := FAlloced * 2;
-    SetLength(FData, NewSize);
-    FAlloced := NewSize;
+    FAlloced := FAlloced * 2;
+    SetLength(FData, FAlloced);
   end;
 
-  { Add to the bottom of the heap and start from there. }
   index := FLength;
   Inc(FLength);
 
-  { Percolate the value up to the top of the heap. }
   while index > 0 do
   begin
-    { The parent index is found by halving the node index. }
     parent := (index - 1) div 2;
-
-    { Compare the node with its parent. }
-    if FCompareFunctor.Call(FData[parent]^.Value, AValue) > 0 then
+    if not Before(AValue, FData[parent]) then
     begin
-      { Ordered correctly - insertion is complete. }
       Break;
-    end else
-    begin
-      { Need to swap this node with its parent. }
-      FData[index] := FData[parent];
-
-      { Advance up to the parent. }
-      index := parent;
     end;
+
+    FData[index] := FData[parent];
+    index := parent;
   end;
 
-  { Save the new value in the final location. }
-  New(FData[index]);
-  FData[index]^.Value := AValue;
+  FData[index] := AValue;
   Result := True;
 end;
 
@@ -356,9 +330,8 @@ function TMaxBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Pop : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
 var
   NewValue : T;
-  Index, NextIndex, child1, child2 : Cardinal;
+  index, child : Cardinal;
 begin
-  { Empty heap? }
   if FLength = 0 then
   begin
     {$IFNDEF USE_OPTIONAL}
@@ -367,60 +340,51 @@ begin
     Exit(TOptionalValue.Create);
     {$ENDIF}
   end;
-  
-  { Take the value from the top of the heap. }
-  Result := {$IFNDEF USE_OPTIONAL}FData[0]^.Value{$ELSE}
-    TOptionalValue.Create(FData[0]^.Value){$ENDIF};
 
-  { Remove the last value from the heap; we will percolate this down from the 
-    top. }
-  NewValue := FData[FLength - 1]^.Value;
-  Dispose(FData[FLength - 1]);
+  Result := {$IFNDEF USE_OPTIONAL}FData[0]{$ELSE}
+    TOptionalValue.Create(FData[0]){$ENDIF};
+
   Dec(FLength);
+  NewValue := FData[FLength];
+  FData[FLength] := Default(T);
 
-  { Percolate the new top value down. }
+  if FLength = 0 then
+    Exit;
+
   index := 0;
-
   while True do
   begin
-    { Calculate the array indexes of the children of this node. }
-    child1 := Index * 2 + 1;
-    child2 := Index * 2 + 2;
-
-    if (child1 < FLength) and 
-      (FCompareFunctor.Call(NewValue, FData[child1]^.Value) < 0) then
-    begin
-      { Left child is less than the node. We need to swap with one of the 
-        children, whichever is less. }
-      if (child2 < FLength) and (FCompareFunctor.Call(FData[child1]^.Value,
-        FData[child2]^.Value) < 0) then
-      begin
-        NextIndex := child2;
-      end else
-      begin
-        NextIndex := child1;
-      end;
-    end else
-    if (child2 < FLength) and 
-      (FCompareFunctor.Call(NewValue, FData[child2]^.Value) < 0) then
-    begin
-      { Right child is less than the node. Swap with the right child. }
-      NextIndex := child2;
-    end else
-    begin
-      { Node is less than both its children. The heap condition is satisfied. We 
-        can stop percolating down. }
-      New(FData[index]);
-      FData[index]^.Value := NewValue;
+    child := index * 2 + 1;
+    if child >= FLength then
       Break;
-    end;
 
-    { Swap the current node with the least of the child nodes. }
-    FData[index] := FData[NextIndex];
+    if (child + 1 < FLength) and Before(FData[child + 1], FData[child]) then
+      Inc(child);
 
-    { Advance to the child we chose. }
-    Index := NextIndex;
+    if not Before(FData[child], NewValue) then
+      Break;
+
+    FData[index] := FData[child];
+    index := child;
   end;
+
+  FData[index] := NewValue;
+end;
+
+function TMaxBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .Peek : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue{$ENDIF};
+begin
+  if FLength = 0 then
+  begin
+    {$IFNDEF USE_OPTIONAL}
+    raise EHeapEmptyException.Create('BinaryHeap is empty.');
+    {$ELSE}
+    Exit(TOptionalValue.Create);
+    {$ENDIF}
+  end;
+
+  Result := {$IFNDEF USE_OPTIONAL}FData[0]{$ELSE}
+    TOptionalValue.Create(FData[0]){$ENDIF};
 end;
 
 function TMaxBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
@@ -432,7 +396,7 @@ end;
 function TMaxBinaryHeap{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .IsEmpty : Boolean;
 begin
-  Result := (NumEntries = 0);
+  Result := (FLength = 0);
 end;
 
 end.

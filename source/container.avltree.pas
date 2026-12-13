@@ -42,7 +42,7 @@ interface
 uses
   SysUtils, utils.pair, utils.enumerate
   {$IFDEF USE_OPTIONAL}, utils.optional{$ENDIF}
-  {$IFNDEF FPC}, utils.functor, System.Generics.Defaults{$ENDIF};
+  {$IFNDEF FPC}, utils.functor{$ENDIF};
 
 type
   {$IFNDEF USE_OPTIONAL}
@@ -99,16 +99,18 @@ type
       TIterator = class ({$IFDEF FPC}specialize{$ENDIF}
         TBidirectionalIterator<TAvlKeyValuePair, TIterator>)
       protected
-        { Create new iterator for avltable item entry. }
-        {%H-}constructor Create (AItems : PAvlTreeStruct); overload;
-        {%H-}constructor Create (var AItems : TAvlKeyValuePairArray;
-          ANumItems : Cardinal; AIndex : Cardinal); overload;
-      
-        { Convert the AVL tree into a array. }
-        procedure TreeToArrayAddSubtree (subtree : PAvlTreeNode; index : 
-          PInteger);
+        { Create new iterator for avltree item entry. }
+        {%H-}constructor Create (ATree : PAvlTreeStruct; ANode : PAvlTreeNode);
 
-        { Return current item iterator and move it to next. }
+        { Return the in-order successor of a node. }
+        class function NextNode (ANode : PAvlTreeNode) : PAvlTreeNode;
+
+        { Return the in-order predecessor of a node. }
+        class function PrevNode (ANode : PAvlTreeNode) : PAvlTreeNode;
+
+        { Return current item and move iterator to next. The returned pair is
+          owned by the iterator and is valid until the iterator is moved or 
+          destroyed. }
         function GetCurrent : TAvlKeyValuePair;
           {$IFNDEF USE_OPTIONAL}override;{$ELSE}reintroduce;{$ENDIF}
 
@@ -135,18 +137,22 @@ type
         { Return enumerator for in operator. }
         function GetEnumerator : TIterator; override;
 
-        { Return key value. }
+        { Move iterator to the next entry in place. }
+        procedure Advance; override;
+
+        { Return key value. If value not exists raise 
+          EKeyNotExistsException. }
         property Key : K read GetKey;
 
-        { Return value. }
+        { Return value. If value not exists raise EKeyNotExistsException. }
         property Value : V read GetValue;
 
         property Current : TAvlKeyValuePair read GetCurrent;
       protected
         var
-          FItems : TAvlKeyValuePairArray;
-          FNumItems : Cardinal;
-          FCurrIndex : Cardinal;
+          FTree : PAvlTreeStruct;
+          FNode : PAvlTreeNode;
+          FPair : TAvlKeyValuePair;
       end;
   public
     { Create a new AVL tree. }
@@ -155,7 +161,8 @@ type
     { Destroy an AVL tree. }
     destructor Destroy; override;
 
-    { Insert a new key-value pair into an AVL tree. }
+    { Insert a new key-value pair into an AVL tree. If the key already exists 
+      its value is replaced. }
     procedure Insert (Key : K; Value : V);
 
     { Remove an entry from a tree, specifying the key of the node to remove. 
@@ -189,9 +196,6 @@ type
     function GetEnumerator : TIterator;
       {$IFNDEF DEBUG}inline;{$ENDIF}
   protected
-    { Compare two nodes. }
-    function CompareAvlTreeNode (A, B : PAvlTreeNode) : Boolean;
-      {$IFNDEF DEBUG}inline;{$ENDIF}
 
     { Free node. }
     procedure FreeSubTreeNode (node : PAvlTreeNode);
@@ -282,151 +286,157 @@ implementation
 { TAvlTree.TIterator }
 
 constructor TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
-  .TIterator.Create (AItems : PAvlTreeStruct);
-var
-  Index : Integer;
+  .TIterator.Create (ATree : PAvlTreeStruct; ANode : PAvlTreeNode);
 begin
-  FNumItems := AItems^.num_nodes;
-  FCurrIndex := 0;
-
-  index := 0;
-  SetLength(FItems, AItems^.num_nodes);
-
-  { Add all keys }
-  TreeToArrayAddSubtree(AItems^.root_node, @index);
-end;
-
-constructor TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
-  .TIterator.Create (var AItems : TAvlKeyValuePairArray; ANumItems : Cardinal; 
-  AIndex : Cardinal);
-begin
-  FItems := AItems;
-  FNumItems := ANumItems;
-  FCurrIndex := AIndex;
+  FTree := ATree;
+  FNode := ANode;
+  FPair := nil;
 end;
 
 destructor TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .TIterator.Destroy;
 begin
-  SetLength(FItems, 0);
+  FreeAndNil(FPair);
   inherited Destroy;
+end;
+
+class function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
+  .TIterator.NextNode (ANode : PAvlTreeNode) : PAvlTreeNode;
+begin
+  if ANode = nil then
+    Exit(nil);
+
+  if ANode^.children[Shortint(AVL_TREE_NODE_RIGHT)] <> nil then
+  begin
+    Result := ANode^.children[Shortint(AVL_TREE_NODE_RIGHT)];
+    while Result^.children[Shortint(AVL_TREE_NODE_LEFT)] <> nil do
+      Result := Result^.children[Shortint(AVL_TREE_NODE_LEFT)];
+    Exit;
+  end;
+
+  Result := ANode^.parent;
+  while (Result <> nil) and 
+    (Result^.children[Shortint(AVL_TREE_NODE_RIGHT)] = ANode) do
+  begin
+    ANode := Result;
+    Result := Result^.parent;
+  end;
+end;
+
+class function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
+  .TIterator.PrevNode (ANode : PAvlTreeNode) : PAvlTreeNode;
+begin
+  if ANode = nil then
+    Exit(nil);
+
+  if ANode^.children[Shortint(AVL_TREE_NODE_LEFT)] <> nil then
+  begin
+    Result := ANode^.children[Shortint(AVL_TREE_NODE_LEFT)];
+    while Result^.children[Shortint(AVL_TREE_NODE_RIGHT)] <> nil do
+      Result := Result^.children[Shortint(AVL_TREE_NODE_RIGHT)];
+    Exit;
+  end;
+
+  Result := ANode^.parent;
+  while (Result <> nil) and 
+    (Result^.children[Shortint(AVL_TREE_NODE_LEFT)] = ANode) do
+  begin
+    ANode := Result;
+    Result := Result^.parent;
+  end;
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .TIterator.HasValue : Boolean;
 begin
-  if FCurrIndex >= FNumItems then
-  begin
-    Exit(False);
-  end;
-
-  Result := True;
-end;
-
-procedure TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
-  .TIterator.TreeToArrayAddSubtree (subtree : PAvlTreeNode; index : PInteger);
-begin
-  if subtree = nil then
-  begin
-    Exit;
-  end;
-
-  { Add left subtree first }
-  TreeToArrayAddSubtree(subtree^.children[Shortint(AVL_TREE_NODE_LEFT)], index);
-
-  { Add this node }
-  FItems[index^] := TAvlKeyValuePair.Create(subtree^.Key,
-    subtree^.Value);
-  Inc(index^);
-
-  { Finally add right subtree }
-  TreeToArrayAddSubtree(subtree^.children[Shortint(AVL_TREE_NODE_RIGHT)], 
-    index);
+  Result := FNode <> nil;
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .TIterator.GetCurrent : TAvlKeyValuePair;
 begin
-  if FCurrIndex < FNumItems then
+  if FNode = nil then
   begin
-    Result := FItems[FCurrIndex];
-    Inc(FCurrIndex);
-  end else
-  begin
-    Result := TAvlKeyValuePair.Create;
+    {$IFNDEF USE_OPTIONAL}
+    raise EKeyNotExistsException.Create('Key not exists.');
+    {$ELSE}
+    Exit(nil);
+    {$ENDIF}
   end;
+
+  if FPair = nil then
+    FPair := TAvlKeyValuePair.Create(FNode^.key, FNode^.value)
+  else
+  begin
+    FPair.First := FNode^.key;
+    FPair.Second := FNode^.value;
+  end;
+
+  Result := FPair;
+  FNode := NextNode(FNode);
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .TIterator.GetKey : K;
 begin
-  if FCurrIndex < FNumItems then
+  if FNode = nil then
   begin
-    Result := FItems[FCurrIndex].First;
-  end else
-  begin
-    Result := Default(K);
+    {$IFNDEF USE_OPTIONAL}
+    raise EKeyNotExistsException.Create('Key not exists.');
+    {$ELSE}
+    Exit(Default(K));
+    {$ENDIF}
   end;
+
+  Result := FNode^.key;
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .TIterator.GetValue : V;
 begin
-  if FCurrIndex < FNumItems then
+  if FNode = nil then
   begin
-    Result := FItems[FCurrIndex].Second;
-  end else
-  begin
-    Result := Default(V);
+    {$IFNDEF USE_OPTIONAL}
+    raise EKeyNotExistsException.Create('Key not exists.');
+    {$ELSE}
+    Exit(Default(V));
+    {$ENDIF}
   end;
+
+  Result := FNode^.value;
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .TIterator.Prev : TIterator;
 begin
-  if FCurrIndex = 0 then
-  begin
-    Result := TIterator.Create(FItems, FNumItems, 0);
-  end else
-  begin
-    Result := TIterator.Create(FItems, FNumItems, FCurrIndex - 1);
-  end;
+  Result := TIterator.Create(FTree, PrevNode(FNode));
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .TIterator.Next : TIterator;
 begin
-  Result := TIterator.Create(FItems, FNumItems, FCurrIndex + 1);
+  Result := TIterator.Create(FTree, NextNode(FNode));
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .TIterator.MoveNext : Boolean;
 begin
-  Result := FCurrIndex < FNumItems;
+  Result := FNode <> nil;
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .TIterator.GetEnumerator : TIterator;
 begin
-  Result := TIterator.Create(FItems, FNumItems, 0);
+  Result := TIterator.Create(FTree, FNode);
+end;
+
+procedure TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
+  .TIterator.Advance;
+begin
+  FNode := NextNode(FNode);
 end;
 
 { TAvlTree }
-
-function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
-  .CompareAvlTreeNode (A, B : PAvlTreeNode) : Boolean;
-begin
-  Result := (A^.children[0] = B^.children[0]) and
-            (A^.children[1] = B^.children[1]) and
-            (A^.parent = B^.parent) and
-            (FCompareFunctor.Call(A^.key, B^.key) = 0) and
-            {$IFDEF FPC}
-            (A^.value = B^.value) and
-            {$ELSE}
-            (TComparer<V>.Default.Compare(A^.Value, B^.Value) = 1) and
-            {$ENDIF}
-            (A^.height = B^.height);
-end;
 
 constructor TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}.Create;
 begin
@@ -457,6 +467,7 @@ begin
   { Free back the main tree data structure }
   Dispose(FTree);
   FTree := nil;
+  FreeAndNil(FCompareFunctor);
 
   inherited Destroy;
 end;
@@ -637,6 +648,7 @@ var
   rover : PPAvlTreeNode;
   new_node : PAvlTreeNode;
   previous_node : PAvlTreeNode;
+  diff : Integer;
 begin
   { Walk down the tree until we reach a NULL pointer. }
   rover := @(FTree^.root_node);
@@ -645,7 +657,12 @@ begin
   while rover^ <> nil do
   begin
     previous_node := rover^;
-    if FCompareFunctor.Call(Key, (rover^)^.key) < 0 then
+    diff := FCompareFunctor.Call(Key, (rover^)^.key);
+    if diff = 0 then
+    begin
+      (rover^)^.value := Value;
+      Exit;
+    end else if diff < 0 then
     begin
       rover := @((rover^)^.children[Shortint(AVL_TREE_NODE_LEFT)]);
     end else
@@ -751,7 +768,7 @@ begin
     { We will start rebalancing from the old parent of the swap node. Sometimes,
       the old parent is the node we are removing, in which case we must start 
       rebalancing from the swap node. }
-    if swap_node = node then
+    if swap_node^.parent = node then
     begin
       balance_startpoint := swap_node;
     end else
@@ -872,8 +889,7 @@ begin
     Exit(ADefault);
   end;
 
-  Result := {$IFDEF USE_OPTIONAL}TOptionalValue.Create({$ENDIF}node^.value
-    {$IFDEF USE_OPTIONAL}){$ENDIF};
+  Result := node^.value;
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
@@ -920,8 +936,17 @@ end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}
   .FirstEntry : TIterator;
+var
+  node : PAvlTreeNode;
 begin
-  Result := TIterator.Create(FTree);
+  node := FTree^.root_node;
+  if node <> nil then
+  begin
+    while node^.children[Shortint(AVL_TREE_NODE_LEFT)] <> nil do
+      node := node^.children[Shortint(AVL_TREE_NODE_LEFT)];
+  end;
+
+  Result := TIterator.Create(FTree, node);
 end;
 
 function TAvlTree{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor>{$ENDIF}

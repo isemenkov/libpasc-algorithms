@@ -86,6 +86,13 @@ type
 
 implementation
 
+function ReplaceContainer (AOld, ANew : TIntegerOrderedSetTestCase.TContainer) :
+  TIntegerOrderedSetTestCase.TContainer;
+begin
+  AOld.Free;
+  Result := ANew;
+end;
+
 {$IFNDEF FPC}
 procedure TIntegerOrderedSetTestCase.AssertTrue(ACondition: Boolean);
 begin
@@ -110,6 +117,7 @@ end;
 
 procedure TIntegerOrderedSetTestCase.TearDown;
 begin
+  FreeAndNil(AContainerIterator);
   FreeAndNil(AContainer);
 end;
 
@@ -215,7 +223,8 @@ begin
   AContainer.Insert(2);
   AContainer.Insert(0);
 
-  AContainer := AContainer.Union(Container2);
+  AContainer := ReplaceContainer(AContainer,
+    AContainer.Union(Container2));
 
   AssertEquals(AContainer.NumEntries, 5);
 
@@ -237,7 +246,8 @@ begin
   AContainer.Insert(2);
   AContainer.Insert(0);
 
-  AContainer := AContainer.Union(Container2);
+  AContainer := ReplaceContainer(AContainer,
+    AContainer.Union(Container2));
 
   AssertTrue(AContainer.HasValue(0));
   AssertTrue(AContainer.HasValue(1));
@@ -264,7 +274,8 @@ begin
   AContainer.Insert(2);
   AContainer.Insert(0);
 
-  AContainer := AContainer.Intersection(Container2);
+  AContainer := ReplaceContainer(AContainer,
+    AContainer.Intersection(Container2));
 
   AssertEquals(AContainer.NumEntries, 1);
 
@@ -286,7 +297,8 @@ begin
   AContainer.Insert(2);
   AContainer.Insert(0);
 
-  AContainer := AContainer.Intersection(Container2);
+  AContainer := ReplaceContainer(AContainer,
+    AContainer.Intersection(Container2));
 
   AssertTrue(AContainer.HasValue(1));
 
@@ -339,7 +351,7 @@ begin
       else begin AssertTrue(False); Inc(Index); end;
     end;
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 
   AssertEquals(Index, 3);
@@ -354,7 +366,7 @@ begin
   begin
     AssertTrue(False);
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 
   AssertFalse(False);

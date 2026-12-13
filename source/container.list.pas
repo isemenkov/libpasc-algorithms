@@ -105,6 +105,9 @@ type
 
         { Return enumerator for in operator. }
         function GetEnumerator : TIterator; override;
+
+        { Move iterator to the next entry in place. }
+        procedure Advance; override;
       protected
         { Get item value. }
         function GetValue : {$IFNDEF USE_OPTIONAL}T{$ELSE}TOptionalValue
@@ -199,9 +202,9 @@ type
     { Return enumerator for in operator. }
     function GetEnumerator : TIterator;
   protected
-    { Function used internally for sorting.  Returns the last entry in the new 
-      sorted list }
-    function SortInternal (list : PPListEntry) : PListEntry;  
+    { Merge sort ACount entries starting at AList by Next links. Returns the
+      first entry of the sorted chain; Prev links are not maintained. }
+    function SortInternal (AList : PListEntry; ACount : Cardinal) : PListEntry;
   protected
     var
       FFirstNode : PListEntry;
@@ -258,43 +261,31 @@ end;
 procedure TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .TIterator.Remove;
 begin
-  { If the entry is NULL, always fail }
   if FItem = nil then
   begin
     Exit;
   end;
 
-  { Action to take is different if the entry is the first in the list }
   if FItem^.Prev = nil then
-  begin
-    FPFirstNode^ := FItem^.Next;
-
-    {  Update the second entry's prev pointer, if there is a second entry }
-    if FItem^.Next <> nil then
-    begin  
-      FItem^.Next^.Prev := nil;
-    end;
-  end else
-  begin
-    { This is not the first in the list, so we must have a previous entry. 
-      Update its 'next' pointer to the new value }
+    FPFirstNode^ := FItem^.Next
+  else
     FItem^.Prev^.Next := FItem^.Next;
 
-    { If there is an entry following this one, update its 'prev' pointer to the 
-      new value }
-    if FItem^.Next <> nil then
-    begin
-      FItem^.Next^.Prev := FItem^.Prev;
-    end else
-    begin
-      FItem^.Prev^.Next := nil;
-      FPLastNode^ := FItem^.Prev;
-    end;
-  end;
+  if FItem^.Next = nil then
+    FPLastNode^ := FItem^.Prev
+  else
+    FItem^.Next^.Prev := FItem^.Prev;
+
   Dec(FPLength^);
-  { Free the list entry }
   Dispose(FItem);
   FItem := nil;
+end;
+
+procedure TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .TIterator.Advance;
+begin
+  if FItem <> nil then
+    FItem := FItem^.Next;
 end;
 
 procedure TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
@@ -302,6 +293,9 @@ procedure TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
 var
   NewItem : PListEntry;
 begin
+  if FItem = nil then
+    Exit;
+
   New(NewItem);
 
   { Insert new entry in list first position. }
@@ -328,6 +322,9 @@ procedure TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
 var
   NewItem : PListEntry;
 begin
+  if FItem = nil then
+    Exit;
+
   New(NewItem);
 
   { Insert new entry is list last position. }
@@ -404,8 +401,8 @@ end;
 
 destructor TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}.Destroy;
 begin
-  Clear;  
-
+  Clear;
+  FreeAndNil(FCompareFunctor);
   inherited Destroy;
 end;
 
@@ -509,16 +506,31 @@ end;
 function TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}.Remove (AData : 
   T) : Cardinal;
 var
-  Iterator : TIterator;
+  Entry, NextEntry : PListEntry;
 begin
   Result := 0;
-  Iterator := FindEntry(AData);
-  while Iterator.HasValue do
+  Entry := FFirstNode;
+  while Entry <> nil do
   begin
-    Iterator.Remove;
-    Inc(Result);
-    Iterator := FindEntry(AData);
-  end; 
+    NextEntry := Entry^.Next;
+    if FCompareFunctor.Call(Entry^.Value, AData) = 0 then
+    begin
+      if Entry^.Prev = nil then
+        FFirstNode := NextEntry
+      else
+        Entry^.Prev^.Next := NextEntry;
+
+      if NextEntry = nil then
+        FLastNode := Entry^.Prev
+      else
+        NextEntry^.Prev := Entry^.Prev;
+
+      Dispose(Entry);
+      Dec(FLength);
+      Inc(Result);
+    end;
+    Entry := NextEntry;
+  end;
 end;
 
 function TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}.FindEntry (AData : 
@@ -548,108 +560,71 @@ begin
 end;
 
 function TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
-  .SortInternal (list : PPListEntry) : PListEntry;
+  .SortInternal (AList : PListEntry; ACount : Cardinal) : PListEntry;
 var
-  pivot, rover : PListEntry;
-  less_list, more_list : PListEntry;
-  less_list_end, more_list_end : PListEntry;
-  next : PListEntry;
+  LeftCount : Cardinal;
+  Left, Right, Tail : PListEntry;
+  Head : TListEntry;
 begin
-  if list = nil then
+  if ACount <= 1 then
   begin
-    Result := nil;
-    Exit;
+    if AList <> nil then
+      AList^.Next := nil;
+    Exit(AList);
   end;
 
-  { If there are less than two entries in this list, it is already sorted }
-  if (list^ = nil) or ((list^)^.Next = nil) then
+  LeftCount := ACount div 2;
+  Right := AList;
+  while LeftCount > 0 do
   begin
-    Result := list^;
-    Exit;
+    Right := Right^.Next;
+    Dec(LeftCount);
   end;
 
-  { The first entry is the pivot }
-  pivot := list^;
+  Left := SortInternal(AList, ACount div 2);
+  Right := SortInternal(Right, ACount - ACount div 2);
 
-  { Iterate over the list, starting from the second entry. Sort all entries into
-    the less and more lists based on comparisons with the pivot }
-  less_list := nil;
-  more_list := nil;
-  rover := (list^)^.Next;
-
-  while rover <> nil do
+  Tail := @Head;
+  while (Left <> nil) and (Right <> nil) do
   begin
-    next := rover^.Next;
-
-    if FCompareFunctor.Call(rover^.Value, pivot^.Value) < 0 then
+    if FCompareFunctor.Call(Right^.Value, Left^.Value) < 0 then
     begin
-      { Place this in the less list }
-      rover^.Prev := nil;
-      rover^.Next := less_list;
-
-      if less_list <> nil then
-      begin
-        less_list^.Prev := rover;
-      end;
-      less_list := rover;
+      Tail^.Next := Right;
+      Right := Right^.Next;
     end else
     begin
-      { Place this in the more list }
-      rover^.Prev := nil;
-      rover^.Next := more_list;
-
-      if more_list <> nil then
-      begin
-        more_list^.Prev := rover;
-      end;
-      more_list := rover;
+      Tail^.Next := Left;
+      Left := Left^.Next;
     end;
-    rover := next;
+    Tail := Tail^.Next;
   end;
 
-  { Sort the sublists recursively }
-  less_list_end := SortInternal(@less_list);
-  more_list_end := SortInternal(@more_list);
+  if Left <> nil then
+    Tail^.Next := Left
+  else
+    Tail^.Next := Right;
 
-  { Create the new list starting from the less list }
-  list^ := less_list;
-
-  { Append the pivot to the end of the less list. If the less list was empty, 
-    start from the pivot }
-  if less_list = nil then
-  begin
-    pivot^.Prev := nil;
-    list^ := pivot;
-  end else
-  begin
-    pivot^.Prev := less_list_end;
-    less_list_end^.Next := pivot;
-  end;
-
-  { Append the more list after the pivot }
-  pivot^.Next := more_list;
-  if more_list <> nil then
-  begin
-    more_list^.Prev := pivot;
-  end;
-
-  { Work out what the last entry in the list is. If the more list was empty, the 
-    pivot was the last entry. Otherwise, the end of the more list is the end of 
-    the total list. }
-  if more_list = nil then
-  begin
-    Result := pivot;
-    Exit;
-  end else
-  begin
-    Result := more_list_end;
-    Exit;
-  end;
+  Result := Head.Next;
 end;
 
 procedure TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}.Sort;
+var
+  Prev, Entry : PListEntry;
 begin
-  SortInternal(@FFirstNode);
+  if FLength <= 1 then
+    Exit;
+
+  FFirstNode := SortInternal(FFirstNode, FLength);
+
+  Prev := nil;
+  Entry := FFirstNode;
+  while Entry <> nil do
+  begin
+    Entry^.Prev := Prev;
+    Prev := Entry;
+    Entry := Entry^.Next;
+  end;
+  FLastNode := Prev;
 end;
 
 procedure TList{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}.Clear;

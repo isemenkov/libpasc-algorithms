@@ -45,10 +45,10 @@ uses
 
 type
   {$IFNDEF USE_OPTIONAL}
-  { Item value not exists. }
+  { Value not exists. }
   EValueNotExistsException = class(Exception);
   {$ENDIF}
- 
+
   { A set stores a collection of values.  Each value can only exist once in the 
     set. }
   {$IFDEF FPC}generic{$ENDIF} TOrderedSet<V; BinaryCompareFunctor
@@ -56,19 +56,20 @@ type
     Integer>{$ENDIF}> = class
   protected
     type
-      PPOrderedSetEntry = ^POrderedSetEntry;
+      { Internal set entry. }
       POrderedSetEntry = ^TOrderedSetEntry;
       TOrderedSetEntry = record
         data : V;
         next : POrderedSetEntry;
       end;
-      TArrayOrderedSetEntry = array of POrderedSetEntry;
 
+      TOrderedSetEntries = array of POrderedSetEntry;
+
+      { Internal set data. }
       POrderedSetStruct = ^TOrderedSetStruct;
       TOrderedSetStruct = record
-        table : PPOrderedSetEntry;
+        table : TOrderedSetEntries;
         entries : Cardinal;
-        table_size : Cardinal;
         prime_index : Cardinal;
       end;
 
@@ -87,13 +88,13 @@ type
       ); 
   public
     type
-      { Hash function.  Generates a hash key for values to be stored in a set. }
+      { Hash function used to generate hash values for values. }
       THashOrderedSetFunc = function (Value : V) : Cardinal;
 
       {$IFDEF USE_OPTIONAL}
       TOptionalValue = {$IFDEF FPC}specialize{$ENDIF} TOptional<V>;
       {$ENDIF}  
-  
+
       { TOrderedSet iterator. }
       TIterator = class; { Fix for FreePascal compiler. }
       TIterator = class({$IFDEF FPC}specialize{$ENDIF} 
@@ -101,13 +102,19 @@ type
       protected
         { Create new iterator for orderedset item entry. }
         {%H-}constructor Create (OrderedSet : POrderedSetStruct; 
-          Initialize : Boolean);
+          Entry : POrderedSetEntry; Chain : Cardinal);
+
+        { Find first non-empty chain starting from AChain. }
+        procedure SeekChain (AChain : Cardinal);
       public
         { Return true if iterator has correct value }
         function HasValue : Boolean; override;
 
         { Retrieve the next entry in a orderedset. }
         function Next : TIterator; override;
+
+        { Move iterator to the next entry in place. }
+        procedure Advance; override;
       protected
         { Get item value. }
         function GetValue : {$IFNDEF USE_OPTIONAL}V{$ELSE}TOptionalValue
@@ -123,6 +130,7 @@ type
         { Return enumerator for in operator. }
         function GetEnumerator : TIterator; override;
 
+        { Get value. If value not exists raise EValueNotExistsException. }
         property Value : {$IFNDEF USE_OPTIONAL}V{$ELSE}TOptionalValue{$ENDIF}
           read GetValue;
 
@@ -131,8 +139,8 @@ type
       protected
         var
           FOrderedSet : POrderedSetStruct;
-          next_entry : POrderedSetEntry;
-          next_chain : Cardinal;
+          FEntry : POrderedSetEntry;
+          FChain : Cardinal;
       end;
 
       TEnumerator = {$IFDEF FPC}specialize{$ENDIF} TEnumerator<V, TIterator>;
@@ -143,13 +151,18 @@ type
     { Destroy a set. }
     destructor Destroy; override;
 
-    { Add a value to a set. }
+    { Add a value to a set. Return true if the value was added, false if it 
+      already exists in the set. }
     function Insert (Value : V) : Boolean;
 
-    { Remove a value from a set. }
+    { Remove a value from a set. Return true if the value was removed, false if 
+      the value was not found in the set. }
     function Remove (Value : V) : Boolean;
 
-    { Retrieve the number of entries in a set }
+    { Remove all values from a set. }
+    procedure Clear;
+
+    { Retrieve the number of entries in a set. }
     function NumEntries : Cardinal;
       {$IFNDEF DEBUG}inline;{$ENDIF}
 
@@ -162,17 +175,13 @@ type
 
     { Perform a union of two sets.
       A new set containing all values which are in the first or second sets, or 
-      empty set if it was not possible to allocate memory for the new set. }
-    function Union (OrderedSet : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, 
-      BinaryCompareFunctor>) : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, 
-      BinaryCompareFunctor>;
+      nil if it was not possible to allocate memory for the new set. }
+    function Union (OrderedSet : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, BinaryCompareFunctor>) : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, BinaryCompareFunctor>;
 
     { Perform an intersection of two sets.
-      A new set containing all values which are in both set, or empty set if it 
+      A new set containing all values which are in both set, or nil if it 
       was not possible to allocate memory for the new set. }
-    function Intersection (OrderedSet : {$IFDEF FPC}specialize{$ENDIF} 
-      TOrderedSet<V, BinaryCompareFunctor>) : {$IFDEF FPC}specialize{$ENDIF} 
-      TOrderedSet<V, BinaryCompareFunctor>;
+    function Intersection (OrderedSet : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, BinaryCompareFunctor>) : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, BinaryCompareFunctor>;
 
     { Retrive the first entry in orderedset. }
     function FirstEntry : TIterator; 
@@ -186,10 +195,12 @@ type
       enlarging the table. }
     function OrderedSetAllocateTable : Boolean;
 
-    { Free an entry }
-    procedure OrderedSetFreeEntry (entry : POrderedSetEntry);
-
+    { Enlarge the table and rehash all entries. }
     function OrderedSetEnlarge : Boolean;
+
+    { Return bucket index for a value. }
+    function BucketIndex (Value : V) : Cardinal;
+      {$IFNDEF DEBUG}inline;{$ENDIF}
   protected
     FHashFunc : THashOrderedSetFunc;
     FOrderedSet : POrderedSetStruct;
@@ -200,8 +211,7 @@ type
     not used, only the pointer itself. }
   function HashPointer(location : Pointer) : Cardinal;
 
-  {  Generate a hash key for a pointer to an integer. The value pointed at is 
-    used to generate the key. }
+  { Generate a hash key for an integer. }
   function HashInteger(location : Integer) : Cardinal;
 
   { Generate a hash key from a string. }
@@ -212,9 +222,16 @@ type
 
 implementation
 
-  function HashPointer(location : Pointer) : Cardinal;
+{$IFOPT Q+}{$DEFINE HASH_OVERFLOW_CHECKS}{$ENDIF}
+{$IFOPT R+}{$DEFINE HASH_RANGE_CHECKS}{$ENDIF}
+{$Q-}{$R-}
+function HashPointer(location : Pointer) : Cardinal;
 begin
-  Result := Cardinal({%H-}Longint(location));
+  {$IFDEF CPU64}
+  Result := Cardinal(PtrUInt(location) xor (PtrUInt(location) shr 32));
+  {$ELSE}
+  Result := Cardinal(PtrUInt(location));
+  {$ENDIF}
 end;
 
 function HashInteger(location : Integer) : Cardinal;
@@ -224,143 +241,113 @@ end;
 
 function HashString(location : String) : Cardinal;
 var
-  i : Cardinal;
+  i : Integer;
 begin
-  { This is the djb2 string hash function }
   Result := 5381;
-  for i := 0 to Length(location) - 1 do
+  for i := 1 to Length(location) do
   begin
-    Result := (Result shl 5) + Result + Byte(location[i]);
+    Result := (Result shl 5) + Result + Ord(location[i]);
   end;
 end;
 
-function HashStringNoCase (location : String) : Cardinal;
-var
-  i : Cardinal;
+function HashStringNoCase(location : String) : Cardinal;
 begin
-  Result := 5381;
-  for i := 0 to Length(location) - 1 do
-  begin
-    Result := (Result shl 5) + Result +
-      Byte(PChar(AnsiLowerCase(location[i]))[0]);
-  end;
+  Result := HashString(AnsiLowerCase(location));
 end;
+
+function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
+  .BucketIndex (Value : V) : Cardinal;
+begin
+  Result := FHashFunc(Value) mod Cardinal(System.Length(FOrderedSet^.table));
+end;
+{$IFDEF HASH_OVERFLOW_CHECKS}{$Q+}{$ENDIF}
+{$IFDEF HASH_RANGE_CHECKS}{$R+}{$ENDIF}
 
 { TOrderedSet.TIterator }
 
 constructor TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
-  .TIterator.Create (OrderedSet : POrderedSetStruct; Initialize : Boolean);
-var
-  chain : Cardinal;
+  .TIterator.Create (OrderedSet : POrderedSetStruct; Entry : POrderedSetEntry;
+  Chain : Cardinal);
 begin
   FOrderedSet := OrderedSet;
-  
-  if Initialize then
-  begin
-    next_entry := nil;
+  FEntry := Entry;
+  FChain := Chain;
+end;
 
-    { Find the first entry }
-    for chain := 0 to FOrderedSet^.table_size - 1 do
+procedure TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
+  .TIterator.SeekChain (AChain : Cardinal);
+begin
+  FEntry := nil;
+  while AChain < Cardinal(System.Length(FOrderedSet^.table)) do
+  begin
+    if FOrderedSet^.table[AChain] <> nil then
     begin
-      { There is a value at the start of this chain }
-      if TArrayOrderedSetEntry(FOrderedSet^.table)[chain] <> nil then
-      begin
-        next_entry := TArrayOrderedSetEntry(FOrderedSet^.table)[chain];
-        Break;    
-      end;
+      FEntry := FOrderedSet^.table[AChain];
+      Break;
     end;
-    next_chain := chain;
+    Inc(AChain);
   end;
+  FChain := AChain;
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .TIterator.HasValue : Boolean;
 begin
-  Result := next_entry <> nil;
+  Result := FEntry <> nil;
+end;
+
+procedure TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
+  .TIterator.Advance;
+begin
+  if FEntry = nil then
+    Exit;
+
+  if FEntry^.next <> nil then
+    FEntry := FEntry^.next
+  else
+    SeekChain(FChain + 1);
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .TIterator.Next : TIterator;
-var
-  current_entry : POrderedSetEntry;
-  chain : Cardinal;
 begin
-  Result := TIterator.Create (FOrderedSet, False);
-  
-  if next_entry = nil then
-  begin
-    Result.next_entry := nil;
-    Result.next_chain := next_chain;
-    Exit;
-  end;
-
-  { We have the result immediately }
-  current_entry := next_entry;
-
-  { Advance next_entry to the next SetEntry in the Set. }
-  if current_entry^.next <> nil then
-  begin
-    { Use the next value in this chain }
-    next_entry := current_entry^.next;
-  end else
-  begin
-    { Default value if no valid chain is found }
-    next_entry := nil;
-
-    { No more entries in this chain. Search the next chain }
-    chain := next_chain + 1;
-    while chain < FOrderedSet^.table_size do
-    begin
-      { Is there a chain at this table entry? }
-      if TArrayOrderedSetEntry(FOrderedSet^.table)[chain] <> nil then
-      begin
-        { Valid chain found! }
-        next_entry := TArrayOrderedSetEntry(FOrderedSet^.table)[chain];
-        Break;
-      end;
-      { Keep searching until we find an empty chain }
-      Inc(chain);
-    end;
-    next_chain := chain;
-  end;
-
-  Result.next_entry := next_entry;
-  Result.next_chain := next_chain;
+  Result := TIterator.Create(FOrderedSet, FEntry, FChain);
+  Result.Advance;
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .TIterator.MoveNext : Boolean;
 begin
-  Result := next_entry <> nil;
+  Result := FEntry <> nil;
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .TIterator.GetCurrent : {$IFNDEF USE_OPTIONAL}V{$ELSE}TOptionalValue{$ENDIF};
 begin
   Result := GetValue;
-  Next;
+  Advance;
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .TIterator.GetValue : {$IFNDEF USE_OPTIONAL}V{$ELSE}TOptionalValue{$ENDIF};
 begin
-  if next_entry = nil then
+  if FEntry = nil then
   begin
     {$IFNDEF USE_OPTIONAL}
-    raise EValueNotExistsException.Create('Value not exits.');
+    raise EValueNotExistsException.Create('Value not exists.');
     {$ELSE}
     Exit(TOptionalValue.Create);
     {$ENDIF}
   end;
 
-  Result := {$IFDEF USE_OPTIONAL}TOptionalValue.Create({$ENDIF}next_entry^.data
+  Result := {$IFDEF USE_OPTIONAL}TOptionalValue.Create({$ENDIF}FEntry^.data
     {$IFDEF USE_OPTIONAL}){$ENDIF};
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .TIterator.GetEnumerator : TIterator;
 begin
-  Result := TIterator.Create(FOrderedSet, True);
+  Result := TIterator.Create(FOrderedSet, FEntry, FChain);
 end;
 
 { TOrderedSet }
@@ -371,138 +358,86 @@ begin
   FHashFunc := HashFunc;
   FCompareFunctor := BinaryCompareFunctor.Create;
 
-  { Allocate a new set and fill in the fields }
   New(FOrderedSet);
-
   FOrderedSet^.entries := 0;
   FOrderedSet^.prime_index := 0;
-  
-  { Allocate the table }
-  if not OrderedSetAllocateTable then
-  begin
-    Dispose(FOrderedSet);
-    FOrderedSet := nil;
-  end;
+  OrderedSetAllocateTable;
 end;
 
 destructor TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}.Destroy;
-var
-  rover : POrderedSetEntry;
-  next : POrderedSetEntry;
-  i : Cardinal;
 begin
-  { Free all entries in all chains }
-  for i := 0 to FOrderedSet^.table_size - 1 do
-  begin
-    rover := TArrayOrderedSetEntry(FOrderedSet^.table)[i];
-
-    while rover <> nil do
-    begin
-      next := rover^.next;
-      OrderedSetFreeEntry(rover);
-      rover := next;
-    end;
-  end;
-
-  { Free the table }
-  Dispose(FOrderedSet^.table);
-  FOrderedSet^.table := nil;
-  //SetLength(FOrderedSet^.table, 0);
-
-  { Free the set structure }
+  Clear;
   Dispose(FOrderedSet);
   FOrderedSet := nil;
+  FreeAndNil(FCompareFunctor);
 
   inherited Destroy;
 end;
 
+procedure TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}.Clear;
+var
+  rover, next : POrderedSetEntry;
+  i : Cardinal;
+begin
+  for i := 0 to Cardinal(System.Length(FOrderedSet^.table)) - 1 do
+  begin
+    rover := FOrderedSet^.table[i];
+    while rover <> nil do
+    begin
+      next := rover^.next;
+      Dispose(rover);
+      rover := next;
+    end;
+    FOrderedSet^.table[i] := nil;
+  end;
+  FOrderedSet^.entries := 0;
+end;
+
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .OrderedSetAllocateTable : Boolean;
+var
+  new_table_size : Cardinal;
 begin
   { Determine the table size based on the current prime index. An attempt is 
     made here to ensure sensible behavior if the maximum prime is exceeded, but 
     in practice other things are likely to break long before that happens. }
   if FOrderedSet^.prime_index < OrderedSetNumPrimes then
   begin
-    FOrderedSet^.table_size := OrderedSetPrimes[FOrderedSet^.prime_index];
+    new_table_size := OrderedSetPrimes[FOrderedSet^.prime_index];
   end else
   begin
-    FOrderedSet^.table_size := FOrderedSet^.entries * 10;
+    new_table_size := FOrderedSet^.entries * 10;
   end;
 
-  { Allocate the table. }
-  GetMem(FOrderedSet^.table, Sizeof(POrderedSetEntry) * 
-    FOrderedSet^.table_size);
-  FillChar(FOrderedSet^.table^, Sizeof(POrderedSetEntry) * 
-    FOrderedSet^.table_size, $0);
-
-  Result := FOrderedSet^.table <> nil;
-  //SetLength(FOrderedSet^.table, FOrderedSet^.table_size);
-
-  //Result := True;
-end;
-
-procedure TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
-  .OrderedSetFreeEntry (entry : POrderedSetEntry);
-begin
-  Dispose(entry);
-  entry := nil;
+  FOrderedSet^.table := nil;
+  SetLength(FOrderedSet^.table, new_table_size);
+  Result := True;
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .OrderedSetEnlarge : Boolean;
 var
-  rover : POrderedSetEntry;
-  next : POrderedSetEntry;
-  old_table : PPOrderedSetEntry;
-  old_table_size : Cardinal;
-  old_prime_index : Cardinal;
-  index : Cardinal;
-  i : Cardinal;
+  old_table : TOrderedSetEntries;
+  rover, next : POrderedSetEntry;
+  index, i : Cardinal;
 begin
-  { Store the old table }
   old_table := FOrderedSet^.table;
-  old_table_size := FOrderedSet^.table_size;
-  old_prime_index := FOrderedSet^.prime_index;
-
-  { Use the next table size from the prime number array }
   Inc(FOrderedSet^.prime_index);
+  OrderedSetAllocateTable;
 
-  { Allocate the new table }
-  if not OrderedSetAllocateTable then
+  for i := 0 to Cardinal(System.Length(old_table)) - 1 do
   begin
-    FOrderedSet^.table := old_table;
-    FOrderedSet^.table_size := old_table_size;
-    FOrderedSet^.prime_index := old_prime_index;
-
-    Exit(False);
-  end;
-
-  { Iterate through all entries in the old table and add them to the new one }
-  for i := 0 to old_table_size - 1 do
-  begin
-    { Walk along this chain }
-    rover := TArrayOrderedSetEntry(old_table)[i];
-
+    rover := old_table[i];
     while rover <> nil do
     begin
       next := rover^.next;
-
-      { Hook this entry into the new table }
-      index := FHashFunc(rover^.data) mod FOrderedSet^.table_size;
-      rover^.next := TArrayOrderedSetEntry(FOrderedSet^.table)[index];
-      TArrayOrderedSetEntry(FOrderedSet^.table)[index] := rover;
-
-      { Advance to the next entry in the chain }
+      index := BucketIndex(rover^.data);
+      rover^.next := FOrderedSet^.table[index];
+      FOrderedSet^.table[index] := rover;
       rover := next;
     end;
   end;
 
-  { Free back the old table }
-  Dispose(old_table);
-  //SetLength(old_table, 0);
-
-  { Resized successfully }
   Result := True;
 end;
 
@@ -510,90 +445,55 @@ function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .Insert (Value : V) : Boolean;
 var
   newentry : POrderedSetEntry;
-  rover : POrderedSetEntry;
   index : Cardinal;
 begin
+  if HasValue(Value) then
+  begin
+    Exit(False);
+  end;
+
   { The hash table becomes less efficient as the number of entries increases. 
     Check if the percentage used becomes large. }
-  if ((FOrderedSet^.entries * 3) div FOrderedSet^.table_size) > 0 then 
+  if (QWord(FOrderedSet^.entries) * 3) >= 
+    QWord(System.Length(FOrderedSet^.table)) then
   begin
-    { The table is more than 1/3 full and must be increased in size }
     if not OrderedSetEnlarge then
     begin
       Exit(False);
     end;
   end;
 
-  { Use the hash of the data to determine an index to insert into the table at }
-  index := FHashFunc(Value) mod FOrderedSet^.table_size;
+  index := BucketIndex(Value);
 
-  { Walk along this chain and attempt to determine if this data has already been
-    added to the table }
-  rover := TArrayOrderedSetEntry(FOrderedSet^.table)[index];
-
-  while rover <> nil do
-  begin
-    if FCompareFunctor.Call(rover^.data, Value) = 0 then
-    begin
-      { This data is already in the set }
-      Exit(False);
-    end;
-
-    rover := rover^.next;
-  end;
-
-  { Not in the set.  We must add a new entry. Make a new entry for this data }
   New(newentry);
   newentry^.data := Value;
-
-  { Link into chain }
-  newentry^.next := TArrayOrderedSetEntry(FOrderedSet^.table)[index];
-  TArrayOrderedSetEntry(FOrderedSet^.table)[index] := newentry;
-
-  { Keep track of the number of entries in the set }
+  newentry^.next := FOrderedSet^.table[index];
+  FOrderedSet^.table[index] := newentry;
   Inc(FOrderedSet^.entries);
 
-  { Added successfully }
   Result := True;
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}.Remove 
   (Value : V) : Boolean;
 var
-  rover : PPOrderedSetEntry;
+  rover : ^POrderedSetEntry;
   entry : POrderedSetEntry;
-  index : Cardinal;
 begin
-  { Look up the data by its hash key }
-  index := FHashFunc(Value) mod FOrderedSet^.table_size;
-
-  { Search this chain, until the corresponding entry is found }
-  rover := @(TArrayOrderedSetEntry(FOrderedSet^.table)[index]);
-
+  rover := @FOrderedSet^.table[BucketIndex(Value)];
   while rover^ <> nil do
   begin
-    if FCompareFunctor.Call((rover^)^.data, Value) = 0 then
+    if FCompareFunctor.Call(rover^^.data, Value) = 0 then
     begin
-      { Found the entry }
       entry := rover^;
-
-      { Unlink from the linked list }
       rover^ := entry^.next;
-
-      { Update counter }
       Dec(FOrderedSet^.entries);
-
-      { Free the entry and return }
-      OrderedSetFreeEntry(entry);
-      
+      Dispose(entry);
       Exit(True);
     end;
-    
-    { Advance to the next entry }
-    rover := @(rover^)^.next;
+    rover := @rover^^.next;
   end;
 
-  { Not found in set }
   Result := False;
 end;
 
@@ -601,27 +501,17 @@ function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}.HasValue
   (Value : V) : Boolean;
 var 
   rover : POrderedSetEntry;
-  index : Cardinal;
 begin
-  { Look up the data by its hash key }
-  index := FHashFunc(Value) mod FOrderedSet^.table_size;
-
-  { Search this chain, until the corresponding entry is found }
-  rover := TArrayOrderedSetEntry(FOrderedSet^.table)[index];
-
+  rover := FOrderedSet^.table[BucketIndex(Value)];
   while rover <> nil do
   begin
     if FCompareFunctor.Call(rover^.data, Value) = 0 then
     begin
-      { Found the entry }
       Exit(True);
     end;
-
-    { Advance to the next entry in the chain }
     rover := rover^.next;
   end;
 
-  { Not found }
   Result := False;
 end;
 
@@ -634,79 +524,70 @@ end;
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}.IsEmpty :
   Boolean;
 begin
-  Result := (NumEntries = 0);
+  Result := (FOrderedSet^.entries = 0);
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}.FirstEntry : 
   TIterator;
 begin
-  Result := TIterator.Create (FOrderedSet, True);
+  Result := TIterator.Create(FOrderedSet, nil, 0);
+  Result.SeekChain(0);
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
   .GetEnumerator : TIterator;
 begin
-  Result := TIterator.Create(FOrderedSet, True);
+  Result := FirstEntry;
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
-  .Union (OrderedSet : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V,
-  BinaryCompareFunctor>) : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V,
-  BinaryCompareFunctor>;
+  .Union (OrderedSet : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, BinaryCompareFunctor>) : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, BinaryCompareFunctor>;
 var
-  Value : {$IFNDEF USE_OPTIONAL}V{$ELSE}TOptionalValue{$ENDIF};
+  i : Cardinal;
+  rover : POrderedSetEntry;
 begin
   Result := TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
     .Create(FHashFunc);
 
-  { Add all values from the first set. }
-  for Value in Self do
+  for i := 0 to Cardinal(System.Length(FOrderedSet^.table)) - 1 do
   begin
-    { Copy the value into the new set. }
-    if not Result.Insert(Value{$IFDEF USE_OPTIONAL}.Unwrap{$ENDIF}) then
+    rover := FOrderedSet^.table[i];
+    while rover <> nil do
     begin
-      { Failed to insert. }
-      FreeAndNil(Result);
-      Exit(nil);
-    end;  
+      Result.Insert(rover^.data);
+      rover := rover^.next;
+    end;
   end;
 
-  { Add all values from the second set. }
-  for Value in OrderedSet do
+  for i := 0 to Cardinal(System.Length(OrderedSet.FOrderedSet^.table)) - 1 do
   begin
-    { Has this value been put into the new set already?
-		  If so, do not insert this again. }
-    if not Result.HasValue(Value{$IFDEF USE_OPTIONAL}.Unwrap{$ENDIF}) then
-      if not Result.Insert(Value{$IFDEF USE_OPTIONAL}.Unwrap{$ENDIF}) then
-      begin
-        { Failed to insert. }
-        FreeAndNil(Result);
-        Exit(nil);
-      end;
+    rover := OrderedSet.FOrderedSet^.table[i];
+    while rover <> nil do
+    begin
+      Result.Insert(rover^.data);
+      rover := rover^.next;
+    end;
   end;
 end;
 
 function TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
-  .Intersection (OrderedSet : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, 
-  BinaryCompareFunctor>) : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, 
-  BinaryCompareFunctor>;
+  .Intersection (OrderedSet : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, BinaryCompareFunctor>) : {$IFDEF FPC}specialize{$ENDIF} TOrderedSet<V, BinaryCompareFunctor>;
 var
-  Value : {$IFNDEF USE_OPTIONAL}V{$ELSE}TOptionalValue{$ENDIF};
+  i : Cardinal;
+  rover : POrderedSetEntry;
 begin
   Result := TOrderedSet{$IFNDEF FPC}<V, BinaryCompareFunctor>{$ENDIF}
     .Create(FHashFunc);
-  
-  { Iterate over all values in self set. }
-  for Value in Self do
+
+  for i := 0 to Cardinal(System.Length(FOrderedSet^.table)) - 1 do
   begin
-    { Is this value in OrderedSet as well? If so, it should be in the new set. }
-    if OrderedSet.HasValue(Value{$IFDEF USE_OPTIONAL}.Unwrap{$ENDIF}) then
-      { Copy the value first before inserting, if necessary. }
-      if not Result.Insert(Value{$IFDEF USE_OPTIONAL}.Unwrap{$ENDIF}) then
-      begin
-        FreeAndNil(Result);
-        Exit(nil);
-      end;
+    rover := FOrderedSet^.table[i];
+    while rover <> nil do
+    begin
+      if OrderedSet.HasValue(rover^.data) then
+        Result.Insert(rover^.data);
+      rover := rover^.next;
+    end;
   end;
 end;
 

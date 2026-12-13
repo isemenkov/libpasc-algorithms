@@ -90,6 +90,16 @@ type
 
 implementation
 
+function EntryValue (AIterator : 
+  TIntegerMultiHashTestCase.TContainer.TMultiValue.TIterator) : Integer;
+begin
+  try
+    Result := AIterator.Value;
+  finally
+    AIterator.Free;
+  end;
+end;
+
 {$IFNDEF FPC}
 procedure TIntegerMultiHashTestCase.AssertTrue(ACondition: Boolean);
 begin
@@ -114,6 +124,7 @@ end;
 
 procedure TIntegerMultiHashTestCase.TearDown;
 begin
+  FreeAndNil(AContainerIterator);
   FreeAndNil(AContainer);
 end;
 
@@ -147,7 +158,7 @@ begin
   AContainer.Insert(1, 1);
   MultiValue := AContainer.Search(1);
 
-  AssertEquals(MultiValue.NthEntry(0).Value, 1);
+  AssertEquals(EntryValue(MultiValue.NthEntry(0)), 1);
 end;
 
 procedure TIntegerMultiHashTestCase.Insert_MultipleItems_CheckValues_ReturnTrue;
@@ -161,8 +172,8 @@ begin
 
   Value := AContainer.Search(1);
 
-  AssertEquals(Value.NthEntry(0).Value, 1);
-  AssertEquals(Value.NthEntry(1).Value, 2);
+  AssertEquals(EntryValue(Value.NthEntry(0)), 1);
+  AssertEquals(EntryValue(Value.NthEntry(1)), 2);
 end;
 
 procedure TIntegerMultiHashTestCase.Insert_MultipleItems_CheckLength_ReturnTrue;
@@ -238,7 +249,7 @@ begin
 
   AContainer.Insert(1, 1);
 
-  AssertEquals(AContainer.Search(1).NthEntry(0).Value, 1);
+  AssertEquals(EntryValue(AContainer.Search(1).NthEntry(0)), 1);
 end;
 
 procedure TIntegerMultiHashTestCase
@@ -267,7 +278,7 @@ begin
 
   AContainer.Insert(1, 1);
 
-  AssertEquals(AContainer.SearchDefault(1, 4).NthEntry(0).Value, 1);
+  AssertEquals(EntryValue(AContainer.SearchDefault(1, 4).NthEntry(0)), 1);
 end;
 
 procedure TIntegerMultiHashTestCase
@@ -277,7 +288,7 @@ begin
 
   AContainer.Insert(1, 1);
 
-  AssertEquals(AContainer.SearchDefault(2, 4).NthEntry(0).Value, 4);
+  AssertEquals(EntryValue(AContainer.SearchDefault(2, 4).NthEntry(0)), 4);
 end;
 
 procedure TIntegerMultiHashTestCase.Iterator_ForIn_CheckValue_ReturnTrue;
@@ -347,7 +358,7 @@ begin
       else begin AssertTrue(False); Inc(Index); end;
     end;
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 
   AssertTrue(ContainsValue[0]);
@@ -366,7 +377,7 @@ begin
   begin
     AssertTrue(False);
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 
   AssertFalse(False);

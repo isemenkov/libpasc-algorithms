@@ -9,6 +9,7 @@ libPasC-Algorithms is delphi and object pascal library of common data structures
   * [Installation](#installation)
   * [Usage](#usage)
   * [Testing](#testing)
+  * [Benchmarks](#benchmarks)
   * [Containers](#conteiners)
     * [TArrayList](#tarraylist)
     * [TMultiArray](#tmultiarray)
@@ -39,6 +40,7 @@ Library is tested for
 - Embarcadero (R) Delphi 10.3 on Windows 7 Service Pack 1 (Version 6.1, Build 7601, 64-bit Edition)
 - Embarcadero (R) Delphi 11.0 Version 28.0.42600.6491 on Windows 10 (Version 10.0, Build 19042, 64-bit Edition)
 - FreePascal Compiler (3.2.0) and Lazarus IDE (2.0.12) on Ubuntu Linux 5.8.0-33-generic x86_64
+- FreePascal Compiler (3.2.2) on Arch Linux x86_64
 
 
 
@@ -50,7 +52,7 @@ Get the sources and add the *source* directory to the project search path. For F
 
 ### Usage
 
-Clone the repository `git clone https://github.com/isemenkov/libpasc-algorithms`.
+Clone the repository with its [pascalutils](https://github.com/isemenkov/pascalutils) submodule `git clone --recursive https://github.com/isemenkov/libpasc-algorithms`.
 
 Add the unit you want to use to the `uses` clause.
 
@@ -61,6 +63,31 @@ Add the unit you want to use to the `uses` clause.
 A testing framework consists of the following ingredients:
 1. Test runner project located in `unit-tests` directory.
 2. Test cases (DUnit for Delphi and FPCUnit for FPC based) for all containers classes. 
+
+Run the FPC tests from the command line:
+
+```
+cd unit-tests
+mkdir -p lib
+fpc -gh -gl -Cr -Co -Ci -Ct -Fu../source -Fu../pascalutils/source -Fusrc -FUlib -FE. libpascalgorithmstestcase.lpr
+./libpascalgorithmstestcase
+```
+
+or build `libpascalgorithmstestcase.lpi` with `lazbuild`. The runner is a console application, `--suite=Regressions` runs only the regression tests. With `-gh` the heaptrc unit prints the number of unfreed memory blocks after the run, it must be 0. Regression test cases also fail when a single test leaves heap memory allocated.
+
+
+
+### Benchmarks
+
+```
+cd benchmarks
+mkdir -p lib
+fpc -O3 -Fu../source -Fu../pascalutils/source -FUlib -FE. libpascalgorithms_benchmark.lpr
+./libpascalgorithms_benchmark [scale]
+```
+
+Prints time, heap allocations per operation and heap bytes left allocated after each benchmark.
+Add `-dUSE_OPTIONAL` to the `fpc` command to measure the build where containers return `TOptional` values.
 
 
 
@@ -206,6 +233,8 @@ KeyBinaryCompareFunctor is based on [utils.functor.TBinaryFunctor](https://githu
   * [IsEmpty](https://github.com/isemenkov/libpasc-algorithms/wiki/TAvlTree#isempty)
   * [Iterate](https://github.com/isemenkov/libpasc-algorithms/wiki/TAvlTree#iterate)
 
+Insert of an existing key replaces its value. Iterators walk the tree in key order. The key-value pair returned by an iterator `Current` is owned by the iterator and is valid until the iterator moves or is freed.
+
 *More details read on* [wiki page](https://github.com/isemenkov/libpasc-algorithms/wiki/TAvlTree).
 
 
@@ -231,6 +260,9 @@ KeyBinaryCompareFunctor is based on [utils.functor.TBinaryFunctor](https://githu
   * [NumEntries](https://github.com/isemenkov/libpasc-algorithms/wiki/THashTable#numentries)
   * [IsEmpty](https://github.com/isemenkov/libpasc-algorithms/wiki/THashTable#isempty)
   * [Iterate](https://github.com/isemenkov/libpasc-algorithms/wiki/THashTable#iterate)
+  * HasKey, Clear
+
+The key-value pair returned by an iterator `Current` is owned by the iterator and is valid until the iterator moves or is freed.
 
 *More details read on* [wiki page](https://github.com/isemenkov/libpasc-algorithms/wiki/THashTable).
 
@@ -257,6 +289,8 @@ KeyBinaryCompareFunctor and ValueBinaryCompareFunctor is based on [utils.functor
   * [NumEntries](https://github.com/isemenkov/libpasc-algorithms/wiki/TMultiHash#numentries)
   * [IsEmpty](https://github.com/isemenkov/libpasc-algorithms/wiki/TMultiHash#isempty)
   * [Iterate](https://github.com/isemenkov/libpasc-algorithms/wiki/TMultiHash#iterate)
+
+Value lists are owned by the multi hash. `SearchDefault` for a missing key returns a list owned by the multi hash that is valid until the next `SearchDefault` call.
 
 *More details read on* [wiki page](https://github.com/isemenkov/libpasc-algorithms/wiki/TMultiHash).
 
@@ -307,6 +341,7 @@ BinaryCompareFunctor is based on [utils.functor.TBinaryFunctor](https://github.c
   * [Create](https://github.com/isemenkov/libpasc-algorithms/wiki/TMinBinaryHeap#create)
   * [Append](https://github.com/isemenkov/libpasc-algorithms/wiki/TMinBinaryHeap#append)
   * [Pop](https://github.com/isemenkov/libpasc-algorithms/wiki/TMinBinaryHeap#pop)
+  * Peek: read the top value without removing it
   * [NumEntries](https://github.com/isemenkov/libpasc-algorithms/wiki/TMinBinaryHeap#numentries)
   * [IsEmpty](https://github.com/isemenkov/libpasc-algorithms/wiki/TMinBinaryHeap#isempty)
 
@@ -331,6 +366,7 @@ BinaryCompareFunctor is based on [utils.functor.TBinaryFunctor](https://github.c
   * [Create](https://github.com/isemenkov/libpasc-algorithms/wiki/TMaxBinaryHeap#create)
   * [Append](https://github.com/isemenkov/libpasc-algorithms/wiki/TMaxBinaryHeap#append)
   * [Pop](https://github.com/isemenkov/libpasc-algorithms/wiki/TMaxBinaryHeap#pop)
+  * Peek: read the top value without removing it
   * [NumEntries](https://github.com/isemenkov/libpasc-algorithms/wiki/TMaxBinaryHeap#numentries)
   * [IsEmpty](https://github.com/isemenkov/libpasc-algorithms/wiki/TMaxBinaryHeap#isempty)
 
@@ -355,6 +391,7 @@ type
   * [Remove](https://github.com/isemenkov/libpasc-algorithms/wiki/TTrie#remove)
   * [Search](https://github.com/isemenkov/libpasc-algorithms/wiki/TTrie#search)
   * [NumEntries](https://github.com/isemenkov/libpasc-algorithms/wiki/TTrie#numeentries)
+  * HasKey
   * [IsEmpty](https://github.com/isemenkov/libpasc-algorithms/wiki/TTrie#isempty)
 
 *More details read on* [wiki page](https://github.com/isemenkov/libpasc-algorithms/wiki/TTrie).

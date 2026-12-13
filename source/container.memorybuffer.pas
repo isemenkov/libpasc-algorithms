@@ -78,7 +78,7 @@ type
       can be used to directly write into the buffer up to sizeNeeded bytes. }
     function GetWriteBuffer (ASizeNeeded : Int64) : Pointer;
 
-    { Ensures the buffer has at least size bytes available. }
+    { Set the allocated buffer size. Data past the new size is truncated. }
     procedure SetBufferAllocSize (ASize : Int64);
 
     { Returns the size of the buffer. }
@@ -105,7 +105,7 @@ implementation
 
 constructor TMemoryBuffer.Create (ASize : Int64);
 begin
-  if ASize = 0 then
+  if ASize <= 0 then
   begin
     ASize := 1024;
   end;
@@ -126,7 +126,10 @@ var
   NewSize : Int64;
 begin
   { Double the allocated size }
-  NewSize := FAlloced * 2;
+  if FAlloced < 16 then
+    NewSize := 16
+  else
+    NewSize := FAlloced * 2;
 
   { Reallocate the array to the new size }
   SetLength(FData, NewSize);
@@ -151,6 +154,9 @@ end;
 
 procedure TMemoryBuffer.AppendData (const AData; ASize : Int64);
 begin
+  if ASize <= 0 then
+    Exit;
+
   while FLength + ASize > FAlloced do
   begin
     if not Enlarge then
@@ -183,6 +189,17 @@ end;
 
 procedure TMemoryBuffer.SetBufferDataSize (ASizeUsed : Int64);
 begin
+  if ASizeUsed < 0 then
+    ASizeUsed := 0;
+
+  while ASizeUsed > FAlloced do
+  begin
+    if not Enlarge then
+    begin
+      Exit;
+    end;
+  end;
+
   FLength := ASizeUsed;
 end;
 
@@ -201,21 +218,13 @@ end;
 
 procedure TMemoryBuffer.SetBufferAllocSize (ASize : Int64);
 begin
-  if ASize < FAlloced then
-  begin
-    SetLength(FData, ASize);
-    FAlloced := ASize;
-    FLength := ASize;
-  end else
-  begin
-    while ASize < FAlloced do
-    begin
-      if not Enlarge then
-      begin
-        Exit;
-      end;
-    end;
-  end;
+  if ASize < 0 then
+    Exit;
+
+  SetLength(FData, ASize);
+  FAlloced := ASize;
+  if FLength > FAlloced then
+    FLength := FAlloced;
 end;
 
 function TMemoryBuffer.GetBufferAllocSize : Int64;
@@ -230,6 +239,9 @@ end;
 
 function TMemoryBuffer.GetBufferData : Pointer;
 begin
+  if FAlloced = 0 then
+    Exit(nil);
+
   Result := @FData[0];
 end;
 

@@ -82,3 +82,5 @@ lib/
 # Application bundle for Mac OS
 *.app/
 *.dia
+# test and benchmark binaries
+/benchmarks/libpascalgorithms_benchmark

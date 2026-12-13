@@ -111,6 +111,7 @@ end;
 
 procedure TIntegerHashTableTestCase.TearDown;
 begin
+  FreeAndNil(AContainerIterator);
   FreeAndNil(AContainer);
 end;
 
@@ -316,7 +317,7 @@ begin
       else begin AssertTrue(False); Inc(Index); end;
     end;
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 
   AssertTrue(ContainsValue[0]);
@@ -335,7 +336,7 @@ begin
   begin
     AssertTrue(False);
 
-    AContainerIterator := AContainerIterator.Next;
+    AContainerIterator.Advance;
   end;
 
   AssertFalse(False);

@@ -115,10 +115,19 @@ begin
 end;
 
 destructor TQueue{$IFNDEF FPC}<T>{$ENDIF}.Destroy;
+var
+  Entry, NextEntry : PQueueEntry;
 begin
-  { Empty the queue. }
-  while not IsEmpty do
-    PopHead;
+  Entry := FHead;
+  while Entry <> nil do
+  begin
+    NextEntry := Entry^.Next;
+    Dispose(Entry);
+    Entry := NextEntry;
+  end;
+  FHead := nil;
+  FTail := nil;
+  FLength := 0;
 
   inherited Destroy;
 end;

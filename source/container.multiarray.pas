@@ -59,6 +59,14 @@ type
         TContainerUnsortableFunctor>;
   public
     type
+      {$IFDEF USE_OPTIONAL}
+      TOptionalMultiValue = TContainer.TOptionalValue;
+      {$ENDIF}
+  protected
+    { Free inner arrays in range [AIndex, AIndex + ALength). }
+    procedure FreeRange (AIndex : LongInt; ALength : LongInt);
+  public
+    type
       { TMultiArrayList iterator. }
       TIterator = TContainer.TIterator;
   public
@@ -136,8 +144,6 @@ type
 
 implementation
 
-{ TMultiArray }
-
 constructor TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Create(ALength : Cardinal);
 begin
@@ -146,19 +152,43 @@ end;
 
 destructor TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}.Destroy;
 begin
+  Clear;
   FreeAndNil(FContainer);
+  inherited Destroy;
+end;
+
+procedure TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
+  .FreeRange (AIndex : LongInt; ALength : LongInt);
+var
+  i : LongInt;
+  Item : {$IFNDEF USE_OPTIONAL}TMultiValue{$ELSE}TOptionalMultiValue{$ENDIF};
+begin
+  if (AIndex < 0) or (ALength <= 0) or (AIndex >= FContainer.Length) or
+    (ALength > FContainer.Length - AIndex) then
+    Exit;
+
+  for i := AIndex to AIndex + ALength - 1 do
+  begin
+    Item := FContainer.Value[i];
+    {$IFNDEF USE_OPTIONAL}
+    Item.Free;
+    {$ELSE}
+    Item.Unwrap.Free;
+    Item.Free;
+    {$ENDIF}
+  end;
 end;
 
 function TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Append (ALength : Cardinal) : Boolean;
 begin
-  Result := FContainer.Append(TMultiValue.Create(ALength));
+  Result := Insert(FContainer.Length, ALength);
 end;
 
 function TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Prepend (ALength : Cardinal) : Boolean;
 begin
-  Result := FContainer.Prepend(TMultiValue.Create(ALength));
+  Result := Insert(0, ALength);
 end;
 
 function TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
@@ -183,19 +213,35 @@ end;
 function TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Remove (AIndex : Cardinal) : Boolean;
 begin
-  Result := FContainer.Remove(AIndex);
+  if AIndex >= Cardinal(FContainer.Length) then
+    Exit(False);
+
+  Result := RemoveRange(LongInt(AIndex), 1);
 end;
 
 function TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .RemoveRange (AIndex : LongInt; ALength : LongInt) : Boolean;
 begin
+  if (AIndex < 0) or (ALength < 0) or (AIndex >= FContainer.Length) or
+    (ALength > FContainer.Length - AIndex) then
+    Exit(False);
+
+  FreeRange(AIndex, ALength);
   Result := FContainer.RemoveRange(AIndex, ALength);
 end;
 
 function TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Insert (AIndex : LongInt; ALength : Cardinal) : Boolean;
+var
+  Item : TMultiValue;
 begin
-  Result := FContainer.Insert(AIndex, TMultiValue.Create(ALength));
+  if (AIndex < 0) or (AIndex > FContainer.Length) then
+    Exit(False);
+
+  Item := TMultiValue.Create(ALength);
+  Result := FContainer.Insert(AIndex, Item);
+  if not Result then
+    Item.Free;
 end;
 
 function TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
@@ -213,6 +259,7 @@ end;
 procedure TMultiArray{$IFNDEF FPC}<T, BinaryCompareFunctor>{$ENDIF}
   .Clear;
 begin
+  FreeRange(0, FContainer.Length);
   FContainer.Clear;
 end;
 

@@ -79,8 +79,9 @@ type
       TOptionalMultiValue{$ENDIF};
       {$IFNDEF DEBUG}inline;{$ENDIF}
 
-    { Look up a value in a hash table by key. Return default value if Key not 
-      exists. }
+    { Look up a value in a hash table by key. If Key not exists return a list 
+      that contains only ADefault. That list is owned by the multi hash and is 
+      valid until the next SearchDefault call. }
     function SearchDefault (Key : K; ADefault : V) : TMultiValue;
       {$IFNDEF DEBUG}inline;{$ENDIF}
 
@@ -106,23 +107,38 @@ type
   protected
     var
       FContainer : TContainer;
+      FDefaultValue : TMultiValue;
   end;
 
 implementation
-
-{ TMultiHash }
 
 constructor TMultiHash{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor, 
   ValueBinaryCompareFunctor>{$ENDIF}.Create (HashFunc : 
   TContainer.THashTableHashFunc);
 begin
   FContainer := TContainer.Create(HashFunc);
+  FDefaultValue := nil;
 end;
 
-destructor TMultiHash{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor,
+destructor TMultiHash{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor, 
   ValueBinaryCompareFunctor>{$ENDIF}.Destroy;
+var
+  Iterator : TIterator;
 begin
+  Iterator := FContainer.FirstEntry;
+  try
+    while Iterator.HasValue do
+    begin
+      Iterator.Value.Free;
+      Iterator.Advance;
+    end;
+  finally
+    Iterator.Free;
+  end;
+
   FreeAndNil(FContainer);
+  FreeAndNil(FDefaultValue);
+  inherited Destroy;
 end;
 
 function TMultiHash{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor, 
@@ -130,15 +146,15 @@ function TMultiHash{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor,
 var
   MultiValue : TMultiValue;
 begin
-  try
-    FContainer.Search(Key).Append(Value);
-  except on e : EKeyNotExistsException do
-    begin
-      MultiValue := TMultiValue.Create;
-      MultiValue.Append(Value);
-      FContainer.Insert(Key, MultiValue);
-    end;
-  end;
+  MultiValue := FContainer.SearchDefault(Key, nil);
+  if MultiValue <> nil then
+    Exit(MultiValue.Append(Value));
+
+  MultiValue := TMultiValue.Create;
+  MultiValue.Append(Value);
+  Result := FContainer.Insert(Key, MultiValue);
+  if not Result then
+    MultiValue.Free;
 end;
 
 function TMultiHash{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor, 
@@ -151,24 +167,29 @@ end;
 function TMultiHash{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor, 
   ValueBinaryCompareFunctor>{$ENDIF}.SearchDefault (Key : K; ADefault : V) : 
   TMultiValue;
-var
-  MultiValue : TMultiValue;
 begin
-  try
-    Result := FContainer.Search(Key);
-  except on e: EKeyNotExistsException do
-    begin
-      MultiValue := TMultiValue.Create;
-      MultiValue.Append(ADefault);
-      Result := MultiValue;
-    end;
-  end;
+  Result := FContainer.SearchDefault(Key, nil);
+  if Result <> nil then
+    Exit;
+
+  if FDefaultValue = nil then
+    FDefaultValue := TMultiValue.Create
+  else
+    FDefaultValue.Clear;
+
+  FDefaultValue.Append(ADefault);
+  Result := FDefaultValue;
 end;
 
 function TMultiHash{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor, 
   ValueBinaryCompareFunctor>{$ENDIF}.Remove (Key : K) : Boolean;
+var
+  MultiValue : TMultiValue;
 begin
+  MultiValue := FContainer.SearchDefault(Key, nil);
   Result := FContainer.Remove(Key);
+  if Result then
+    MultiValue.Free;
 end;
 
 function TMultiHash{$IFNDEF FPC}<K, V, KeyBinaryCompareFunctor, 

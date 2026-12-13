@@ -8,8 +8,8 @@ interface
 
 uses
   Classes, SysUtils, container.trie, container.orderedset, container.arraylist,
-  utils.functor, {$IFNDEF FPC}System.AnsiStrings,{$ENDIF}
-  utils.api.cstring{$IFDEF FPC}, fpcunit, testregistry
+  utils.functor{$IFNDEF FPC}, System.AnsiStrings{$ENDIF}
+  {$IFDEF FPC}, fpcunit, testregistry
   {$ELSE}, TestFramework{$ENDIF};
 
 type
@@ -67,14 +67,11 @@ begin
   trie := TIntTrie.Create;
 
   AssertTrue('#Test_IntegerTrie_InsertNewStringValueInto ->' +
-    'New value isn''t inserted', trie.Insert(API.CString.Create('test')
-    .ToPAnsiChar, 21));
+    'New value isn''t inserted', trie.Insert('test', 21));
   AssertTrue('#Test_IntegerTrie_InsertNewStringValueInto ->' +
-    'New value isn''t inserted', trie.Insert(API.CString.Create('value')
-    .ToPAnsiChar, 14));
+    'New value isn''t inserted', trie.Insert('value', 14));
   AssertTrue('#Test_IntegerTrie_InsertNewStringValueInto ->' +
-    'New value isn''t inserted', trie.Insert(API.CString.Create('another')
-    .ToPAnsiChar, 587));
+    'New value isn''t inserted', trie.Insert('another', 587));
 
   AssertTrue('#Test_IntegerTrie_InsertNewStringValueInto ->' +
     'Trie items value is not correct', trie.NumEntries = 3);
@@ -127,6 +124,8 @@ begin
 
   AssertTrue('#Test_IntegerTrie_RemoveStringValueFrom ->' +
     'Trie must be empty', trie.NumEntries = 0);
+
+  FreeAndNil(trie);
 end;
 
 procedure TTrieTestCase.Test_IntegerTrie_InsertOneMillionStringValuesInto;
@@ -190,6 +189,7 @@ begin
 
   FreeAndNil(trie);
   FreeAndNil(strings);
+  FreeAndNil(stringset);
 end;
 
 initialization
